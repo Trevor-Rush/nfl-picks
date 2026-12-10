@@ -96,6 +96,19 @@ details.how summary { cursor: pointer; color: #555; }
 details.how .note { margin-top: 8px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 900px) { .two { grid-template-columns: 1fr; } .grid { grid-template-columns: 1fr; } }
+.glance { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+.glance-head { font-weight: 600; margin-bottom: 8px; }
+.glance-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 14px; }
+.glance-item { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.glance-item:hover { background: #f0f4fa; }
+.g-game { color: var(--muted); min-width: 82px; }
+.g-pick { margin-left: auto; }
+.dot { font-weight: 700; width: 16px; text-align: center; }
+.dot.win { color: var(--good); }
+.dot.loss { color: var(--bad); }
+.dot.live { color: var(--warn); }
+.card { scroll-margin-top: 8px; }
+details.fold.why { margin: 6px 0 0; }
 details.fold { margin: 0 0 14px; font-size: inherit; }
 details.fold > summary { color: var(--accent); font-weight: 600; margin-bottom: 8px; }
 @media (min-width: 641px) { details.fold > summary { display: none; } }
@@ -114,6 +127,10 @@ details.fold > summary { color: var(--accent); font-weight: 600; margin-bottom: 
   .card { padding: 12px; }
   .game-head { flex-wrap: wrap; }
   .inj { columns: 1; }
+  .glance-grid { grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+  .glance-item { padding: 5px 2px; font-size: 13px; gap: 4px; flex-wrap: wrap; }
+  .g-game { min-width: 0; }
+  details.why > summary { margin-bottom: 4px; }
   .kpi { flex: 1 1 calc(50% - 6px); min-width: 0; padding: 10px 12px; }
   .kpi .v { font-size: 19px; }
   .rec-foot { gap: 12px; }

@@ -52,19 +52,48 @@ async function init() {
   } catch (e) { status("Could not reach ESPN: " + e.message, true); return; }
   $("#seasonLabel").textContent = `${CAL.season} season`;
   $("#weekSel").innerHTML = CAL.weeks.map((w) =>
-    `<option value="${w.stype}-${w.week}">${esc(w.label)}${w.stype === CAL.stype && w.week === CAL.week ? " (current)" : ""}</option>`).join("");
+    `<option value="${w.stype}-${w.week}">${esc(w.label)}${w.record ? ` (${w.record})` : ""}${w.stype === CAL.stype && w.week === CAL.week ? " (current)" : ""}</option>`).join("");
   $("#weekSel").value = `${CAL.stype}-${CAL.week}`;
+  const h = parseHash();                         // a shared link can open a given week and tab
+  if (h.week && [...$("#weekSel").options].some((o) => o.value === h.week)) $("#weekSel").value = h.week;
+  showTab(h.tab || "picks", true);
   loadWeek(false);
 }
 
-function showTab(name) {
+// ---------- links: #week-14/predictions (regular season) or #playoffs-2/spreads ----------
+const TABS = ["picks", "spreads", "predictions", "confidence", "survivor", "record", "ratings"];
+function parseHash() {
+  const m = location.hash.match(/^#(week|playoffs)-(\d+)(?:\/(\w+))?/);
+  const tab = location.hash.match(/^#(?:[\w-]+\/)?(\w+)$/);
+  return { week: m ? `${m[1] === "week" ? 2 : 3}-${m[2]}` : null,
+           tab: m ? (TABS.includes(m[3]) ? m[3] : null) : (tab && TABS.includes(tab[1]) ? tab[1] : null) };
+}
+function currentTab() { return document.querySelector("#tabs button.active")?.dataset.tab || "picks"; }
+function setHash(replace) {
+  const [st, wk] = $("#weekSel").value.split("-");
+  const h = `#${st === "3" ? "playoffs" : "week"}-${wk}/${currentTab()}`;
+  if (location.hash === h) return;
+  if (replace) history.replaceState(null, "", h); else location.hash = h;   // new entry: the back button works
+}
+window.addEventListener("hashchange", () => {
+  const h = parseHash();
+  if (h.week && h.week !== $("#weekSel").value && [...$("#weekSel").options].some((o) => o.value === h.week)) {
+    $("#weekSel").value = h.week;
+    loadWeek(false, true);
+  }
+  if (h.tab && h.tab !== currentTab()) showTab(h.tab, true);
+});
+
+function showTab(name, fromHash) {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + name));
-  if (name === "record") loadRecord();
+  if (name === "record" && CAL) loadRecord();
+  if (!fromHash && CAL) setHash(false);
 }
 
-async function loadWeek(refresh) {
+async function loadWeek(refresh, fromHash) {
   const w = selWeek();
+  if (!fromHash) setHash(!location.hash || refresh);
   $("#refreshBtn").disabled = true;
   status(refresh ? "Downloading latest lines, injuries and weather and re-running the model… (about 10–40 s)"
                  : "Loading… (the first run for a week downloads the season's box scores, about 30 s)");
@@ -143,7 +172,7 @@ function renderPicks() {
     const inj = g.injuries || {};
     const injList = (t) => (inj[t]?.all || []).map((p) => `<li>${esc(p.pos)} ${esc(p.name)} — ${esc(p.status)}${p.detail ? " (" + esc(p.detail) + ")" : ""}</li>`).join("") || "<li class='muted'>none listed</li>";
     const note = notes[g.id] || notes[`${g.away}@${g.home}`];
-    return `<div class="card">
+    return `<div class="card" id="game-${g.id}">
       <div class="game-head">${teamHtml(g.away, g.away_logo, g.away_record)}<span class="at">@</span>${teamHtml(g.home, g.home_logo, g.home_record)}
         <div class="kick">${score || kickoff(g)}${g.neutral ? "<div>Neutral site</div>" : ""}</div></div>
       <div class="pickrow"><span class="pickbadge">${esc(pick)}</span>
@@ -151,9 +180,10 @@ function renderPicks() {
       <div class="lines"><span>Market: <b>${esc(g.market_line || "—")}</b></span><span>Model: <b>${esc(g.model_line)}</b></span>
         <span>Proj: ${g.away} ${g.proj_away} – ${g.proj_home} ${g.home}</span></div>
       <div class="lines">${atsHtml}</div>
-      ${g.weather && g.weather.label ? `<div class="wx">Weather: ${esc(g.weather.label)}</div>` : ""}
-      <ul class="writeup">${g.writeup.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
       <div class="verdict">${esc(g.verdict)}</div>
+      <details class="fold why" ${PHONE.matches ? "" : "open"}><summary>Why this pick</summary>
+        ${g.weather && g.weather.label ? `<div class="wx">Weather: ${esc(g.weather.label)}</div>` : ""}
+        <ul class="writeup">${g.writeup.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></details>
       ${note ? `<div class="claude"><b>Claude's review:</b> ${esc(note)}</div>` : ""}
       ${STATIC ? "" : `<button class="newsbtn" data-news="${g.id}">News &amp; player notes ▸</button>`}
       <details><summary>Injury report</summary>
@@ -165,7 +195,33 @@ function renderPicks() {
   const retro = DATA.retro ? `<div class="note">These picks were made after the fact with the same method, using only games played
     before this week (but knowing who actually started at QB). They weren't saved before kickoff, so they aren't in the
     Record tab's season record.</div>` : "";
-  $("#tab-picks").innerHTML = `${retro}<div class="grid">${cards.join("")}</div>`;
+  $("#tab-picks").innerHTML = `${retro}${glance()}<div class="grid">${cards.join("")}</div>`;
+  document.querySelectorAll("#tab-picks .glance-item").forEach((a) => a.onclick = (e) => {
+    e.preventDefault();      // scroll to the card without changing the link in the address bar
+    const card = document.getElementById(a.dataset.card);
+    if (card) window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - 8, behavior: "smooth" });
+  });
+}
+
+// one line per game: pick, chance, and the result once it's final; tap to jump to the game's card
+function glance() {
+  let w = 0, l = 0;
+  const items = DATA.games.map((g) => {
+    const live = g.state !== "pre";
+    const pick = live && g.saved ? g.saved.pick : g.pick;
+    const prob = live && g.saved ? g.saved.pick_prob : g.pick_prob;
+    let res = "";
+    if (g.state === "post" && g.home_score != null && g.saved && g.home_score !== g.away_score) {
+      const ok = g.saved.pick === (g.home_score > g.away_score ? g.home : g.away);
+      ok ? w++ : l++;
+      res = `<span class="dot ${ok ? "win" : "loss"}" title="${ok ? "correct" : "wrong"}">${ok ? "✓" : "✗"}</span>`;
+    } else if (g.state === "in") res = `<span class="dot live" title="in progress">●</span>`;
+    return `<a href="#" class="glance-item" data-card="game-${g.id}">
+      <span class="g-game">${g.away} @ ${g.home}</span><span class="g-pick"><b>${esc(pick)}</b> ${pct(prob)}</span>${res}</a>`;
+  });
+  const allDone = DATA.games.every((g) => g.state === "post");
+  const done = w + l ? ` · ${allDone ? "went" : ""} <b>${w}-${l}</b>${allDone ? "" : " so far"}` : "";
+  return `<div class="glance"><div class="glance-head">This week at a glance${done}</div><div class="glance-grid">${items.join("")}</div></div>`;
 }
 
 function renderSpreads() {
