@@ -137,7 +137,10 @@ function renderPicks() {
       </details>
     </div>`;
   });
-  $("#tab-picks").innerHTML = `<div class="grid">${cards.join("")}</div>`;
+  const retro = DATA.retro ? `<div class="note">These picks were made after the fact with the same method, using only games played
+    before this week (but knowing who actually started at QB). They weren't saved before kickoff, so they aren't in the
+    Record tab's season record.</div>` : "";
+  $("#tab-picks").innerHTML = `${retro}<div class="grid">${cards.join("")}</div>`;
 }
 
 function renderSpreads() {
@@ -260,8 +263,12 @@ function renderSurvivor() {
 
 function renderRatings() {
   $("#tab-ratings").innerHTML = `
-    <div class="note">Power = points better than an average team on a neutral field (offense + defense, opponent-adjusted,
-      recent games weighted more). Home-field advantage this season: ${DATA.hfa} pts.</div>
+    <div class="note"><b>Power</b> = how many points better than an average NFL team this team would be on a neutral field
+      (0 = average). The gap between two teams is the model's spread before home field and game adjustments: a +6 team vs a
+      +2 team is about a 4-point favorite. <b>Offense</b> is points per game better than average on offense, <b>Defense</b> the same
+      on defense (both from points and yards per play, opponent-adjusted, recent games weighted more). Power is half
+      Offense + Defense and half an Elo rating built from wins and margins since 1999, so the columns don't add up exactly. Home-field advantage
+      this season: ${DATA.hfa} pts.</div>
     <table><thead><tr><th class="num">#</th><th>Team</th><th>Record</th><th class="num">Power</th><th class="num">Offense</th><th class="num">Defense</th></tr></thead><tbody>
     ${DATA.ratings.map((r, i) => `<tr><td class="num">${i + 1}</td><td><b>${r.team}</b></td><td>${esc(r.record)}</td>
       <td class="num">${r.power.toFixed(1)}</td><td class="num">${r.offense.toFixed(1)}</td><td class="num">${r.defense.toFixed(1)}</td></tr>`).join("")}
