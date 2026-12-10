@@ -1,0 +1,393 @@
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tierLabel = (t) => ({ pass: "no edge", check: "check news" }[t] || t);
+const pct = (p) => `${Math.round(p * 100)}%`;
+let CAL = null, DATA = null, REC = null;
+// Shared read-only copy (site/, built by nflpicks/share.py): reads saved JSON files instead of the local server.
+const STATIC = !!window.NFL_STATIC;
+
+async function api(path, body) {
+  if (STATIC) {
+    const q = new URLSearchParams(path.split("?")[1] || "");
+    const file = path.startsWith("/api/calendar") ? "data/calendar.json"
+      : path.startsWith("/api/week") ? `data/week-${q.get("stype")}-${q.get("week")}.json`
+      : path.startsWith("/api/record") ? "data/record.json" : null;
+    if (!file || body) throw new Error("Not available in the shared version.");
+    const r = await fetch(file, { cache: "no-cache" });
+    if (!r.ok) throw new Error("This week hasn't been shared yet.");
+    return r.json();
+  }
+  const opt = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const r = await fetch(path, opt);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function status(msg, isErr) {
+  const el = $("#status");
+  if (!msg) { el.classList.add("hidden"); return; }
+  el.textContent = msg;
+  el.classList.toggle("error", !!isErr);
+  el.classList.remove("hidden");
+}
+
+function selWeek() {
+  const [stype, week] = $("#weekSel").value.split("-").map(Number);
+  return { season: CAL.season, stype, week };
+}
+
+async function init() {
+  document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+  $("#weekSel").onchange = () => loadWeek(false);
+  $("#refreshBtn").onclick = () => loadWeek(true);
+  if (STATIC) {
+    $("#refreshBtn").classList.add("hidden");
+    document.querySelector("footer").insertAdjacentHTML("afterbegin",
+      "Read-only shared copy, updated Tuesdays and Sunday mornings. ");
+  }
+  try {
+    CAL = await api("/api/calendar");
+  } catch (e) { status("Could not reach ESPN: " + e.message, true); return; }
+  $("#seasonLabel").textContent = `${CAL.season} season`;
+  $("#weekSel").innerHTML = CAL.weeks.map((w) =>
+    `<option value="${w.stype}-${w.week}">${esc(w.label)}${w.stype === CAL.stype && w.week === CAL.week ? " (current)" : ""}</option>`).join("");
+  $("#weekSel").value = `${CAL.stype}-${CAL.week}`;
+  loadWeek(false);
+}
+
+function showTab(name) {
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + name));
+  if (name === "record") loadRecord();
+}
+
+async function loadWeek(refresh) {
+  const w = selWeek();
+  $("#refreshBtn").disabled = true;
+  status(refresh ? "Downloading latest lines, injuries and weather and re-running the model… (about 10–40 s)"
+                 : "Loading… (the first run for a week downloads the season's box scores, about 30 s)");
+  try {
+    DATA = refresh ? await api("/api/refresh", w)
+                   : await api(`/api/week?season=${w.season}&stype=${w.stype}&week=${w.week}`);
+    status("");
+    renderAll();
+  } catch (e) { status("Error: " + e.message, true); }
+  $("#refreshBtn").disabled = false;
+}
+
+function renderAll() {
+  const gen = new Date(DATA.generated);
+  $("#genLabel").textContent = `Updated ${gen.toLocaleString()}`;
+  renderPicks(); renderSpreads(); renderPredictions(); renderConfidence(); renderSurvivor(); renderRatings();
+}
+
+function kickoff(g) {
+  const d = new Date(g.date);
+  return d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function resultChip(ok) {
+  if (ok === null || ok === undefined) return `<span class="chip push">push</span>`;
+  return ok ? `<span class="chip win">✓ correct</span>` : `<span class="chip loss">✗ wrong</span>`;
+}
+
+function gameResult(g) {
+  if (g.state !== "post" || g.home_score == null) return "";
+  const p = g.saved ? g.saved.pick : null;
+  if (!p) return `<span class="small muted">(no pre-game pick saved)</span>`;
+  const m = g.home_score - g.away_score;
+  if (m === 0) return resultChip(null);
+  return resultChip(p === (m > 0 ? g.home : g.away));
+}
+
+function teamHtml(abbr, logo, rec) {
+  return `<span class="team">${logo ? `<img src="${esc(logo)}" alt="">` : ""}${esc(abbr)} <span class="rec">${esc(rec)}</span></span>`;
+}
+
+function renderPicks() {
+  const notes = DATA.notes || {};
+  const cards = DATA.games.map((g) => {
+    const live = g.state !== "pre";
+    const pick = live && g.saved ? g.saved.pick : g.pick;
+    const prob = live && g.saved ? g.saved.pick_prob : g.pick_prob;
+    const score = live && g.home_score != null ? `<div class="score">${g.away} ${g.away_score} – ${g.home_score} ${g.home}</div><div>${esc(g.status_detail)}</div>` : "";
+    const ats = g.ats;
+    const atsHtml = ats ? `<span>Spread: <b>${esc(ats.line)}</b> ${tierChip(g)}${ats.best_bet ? ' <span class="chip best">top edge</span>' : ""}</span>` : "<span class='muted'>No line posted</span>";
+    const inj = g.injuries || {};
+    const injList = (t) => (inj[t]?.all || []).map((p) => `<li>${esc(p.pos)} ${esc(p.name)} — ${esc(p.status)}${p.detail ? " (" + esc(p.detail) + ")" : ""}</li>`).join("") || "<li class='muted'>none listed</li>";
+    const note = notes[g.id] || notes[`${g.away}@${g.home}`];
+    return `<div class="card">
+      <div class="game-head">${teamHtml(g.away, g.away_logo, g.away_record)}<span class="at">@</span>${teamHtml(g.home, g.home_logo, g.home_record)}
+        <div class="kick">${score || kickoff(g)}${g.neutral ? "<div>Neutral site</div>" : ""}</div></div>
+      <div class="pickrow"><span class="pickbadge">${esc(pick)}</span>
+        <div class="bar"><div style="width:${Math.round(prob * 100)}%"></div></div><span class="pct">${pct(prob)}</span> ${gameResult(g)}</div>
+      <div class="lines"><span>Market: <b>${esc(g.market_line || "—")}</b></span><span>Model: <b>${esc(g.model_line)}</b></span>
+        <span>Proj: ${g.away} ${g.proj_away} – ${g.proj_home} ${g.home}</span></div>
+      <div class="lines">${atsHtml}</div>
+      ${g.weather && g.weather.label ? `<div class="wx">Weather: ${esc(g.weather.label)}</div>` : ""}
+      <ul class="writeup">${g.writeup.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
+      <div class="verdict">${esc(g.verdict)}</div>
+      ${note ? `<div class="claude"><b>Claude's review:</b> ${esc(note)}</div>` : ""}
+      ${STATIC ? "" : `<button class="newsbtn" data-news="${g.id}">News &amp; player notes ▸</button>`}
+      <details><summary>Injury report</summary>
+        <div class="two"><div><b>${g.away}</b> (−${inj[g.away]?.pts ?? 0} pts)<ul class="inj">${injList(g.away)}</ul></div>
+        <div><b>${g.home}</b> (−${inj[g.home]?.pts ?? 0} pts)<ul class="inj">${injList(g.home)}</ul></div></div>
+      </details>
+    </div>`;
+  });
+  $("#tab-picks").innerHTML = `<div class="grid">${cards.join("")}</div>`;
+}
+
+function renderSpreads() {
+  // most trustworthy spread plays first: strong, then lean, then no edge; "check news" last (gap too big to trust)
+  const order = { strong: 0, lean: 1, pass: 2, check: 3 };
+  const rows = DATA.games.filter((g) => g.ats).sort((a, b) => (order[a.ats.tier] - order[b.ats.tier]) || (b.ats.edge - a.ats.edge));
+  const tr = rows.map((g) => `<tr>
+    <td>${g.away} @ ${g.home}</td><td>${esc(g.opener ? g.opener.line : "—")}</td><td>${esc(g.market_line)}</td><td>${esc(g.model_line)}</td>
+    <td class="num">${g.ats.edge.toFixed(1)}</td><td><b>${esc(g.ats.line)}</b></td>
+    <td>${tierChip(g)}${g.ats.best_bet ? ' <span class="chip best">top edge</span>' : ""}</td>
+    <td class="num">${pct(g.ats.cover_prob)}</td><td>${g.ats.key_numbers.length ? "crosses " + g.ats.key_numbers.join(", ") : ""}</td>
+    <td>${g.state === "post" ? atsResult(g) : ""}</td></tr>`).join("");
+  $("#tab-spreads").innerHTML = `
+    <div class="note"><b>How to read this.</b> "Edge" is how far the model's line is from the DraftKings line. Bigger gaps are the model's
+      strongest disagreements, but <b>no spread is truly safe</b>. In the 2019–2026 backtest (2,065 games), "strong" gaps covered
+      290-249 (54%) and "lean" gaps 260-250 (51%), close to a coin flip (2025 went 43%); you need 52.4% to profit at standard odds. Treat "strong" as "worth a closer look" — and
+      check the Record tab, which tracks how these flags do from here on. Gaps of 7+ points are marked "check news": that usually means the market knows something
+      the model doesn't (a benched or injured QB, late news). "Top edge" marks the three biggest "strong" gaps.
+      Cover % uses the market-weighted projection, so it is deliberately conservative.</div>
+    <table><thead><tr><th>Game</th><th>Opened</th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Result</th></tr></thead>
+    <tbody>${tr || "<tr><td colspan=10 class=muted>No lines posted yet.</td></tr>"}</tbody></table>
+    <div class="note">"Opened" is DraftKings' opening line. The model's line against the opener is being tracked on the Record tab
+      (an early-week test suggested the line usually moves toward the model; not yet proven).</div>`;
+}
+
+function renderPredictions() {
+  const P = DATA.predictions;
+  if (!P) {
+    $("#tab-predictions").innerHTML = `<div class="note">Click <b>Refresh data &amp; re-run</b> to build predictions for this week.</div>`;
+    return;
+  }
+  const odds = (n) => (n > 0 ? "+" : "") + n;
+  const legLine = (l) => `${esc(l.bet)}${l.from ? ` (from ${esc(l.from)})` : ""} · ${pct(l.p)}`;
+  const betCell = (b) => b.legs
+    ? `<b>${esc(b.bet)}</b><div class="small muted">${b.legs.map(legLine).join("<br>")}</div>`
+    : `<b>${esc(b.bet)}</b>`;
+  const recCard = (b, i) => `<div class="card rec">
+      <div class="rec-head"><span class="pickbadge">#${i + 1}</span><b>${esc(b.kind)}</b>
+        <span class="muted">${odds(b.price)}</span></div>
+      <ul class="legs">${b.legs.map((l) => `<li>${legLine(l)}</li>`).join("")}</ul>
+      <div class="rec-foot"><span>Chance <b>${pct(b.p)}</b></span><span>$10 wins <b>$${(b.payout * 10).toFixed(2)}</b></span></div></div>`;
+  const recs = P.recommended || [];
+  const noEdge = recs.length && recs.every((b) => b.ev < 0);
+  const table = (rows) => rows.length ? `<table><thead><tr><th>Bet</th><th>Type</th><th class="num">Chance</th><th class="num">Price</th>
+      <th class="num">Wins on $10</th></tr></thead><tbody>
+    ${rows.map((b) => `<tr><td>${betCell(b)}</td><td>${esc(b.kind)}</td><td class="num"><b>${pct(b.p)}</b></td><td class="num">${odds(b.price)}</td>
+      <td class="num">$${(b.payout * 10).toFixed(2)}</td></tr>`).join("")}
+    </tbody></table>` : "<div class='muted'>No games left to bet this week.</div>";
+  $("#tab-predictions").innerHTML = `
+    <h2>Recommended combos</h2>
+    <div class="small muted">The three best risk/reward combos with at least a 40% chance, each using different games.
+      Estimates, not sure things.${noEdge ? " <b>None shows an edge over the betting price this week.</b>" : ""}</div>
+    ${recs.length ? `<div class="grid rec-grid">${recs.map(recCard).join("")}</div>` : "<div class='muted'>No games left to bet this week.</div>"}
+    ${P.longshot ? `<h2>Long shot</h2>
+    <div class="small muted">Lower chance (15–40%) but pays at least 2× the stake; the best risk/reward of those. It may share games with the combos above.</div>
+    <div class="grid rec-grid">${recCard(P.longshot, -1).replace("#0", "★")}</div>` : ""}
+    <details class="how"><summary>How this works</summary><div class="note">
+      "Chance" is the app's estimate that the bet wins. It is 90% the betting market, so it rarely disagrees much with the price.
+      "Risk/reward" weighs the chance against DraftKings' current price (the average return on a bet divided by how much the result
+      swings), so a big payout only helps when it outweighs the extra chance of losing. Teaser prices are typical (2 teams −120, 3 teams +160): check your book's. Teaser legs through both
+      3 and 7 use their 1999–2026 win rate (about 73%), which was not reliably above break-even in testing.</div></details>
+    <h2>Most likely to win</h2>
+    ${table(P.likely)}
+    <h2>Best risk/reward</h2>
+    ${table(P.value)}
+    <h2>Best of each type (by risk/reward)</h2>
+    ${table(P.by_type)}`;
+}
+
+function atsResult(g) {
+  const s = g.saved;
+  if (!s || s.spread_home == null || !s.ats_side) return "";
+  const cov = g.home_score - g.away_score + s.spread_home;
+  if (cov === 0) return resultChip(null);
+  return resultChip((cov > 0) === (s.ats_side === g.home));
+}
+
+function renderConfidence() {
+  const rows = [...DATA.games].sort((a, b) => b.confidence - a.confidence);
+  $("#tab-confidence").innerHTML = `
+    <div class="note">Confidence points: assign the highest number to the pick the model is surest about. Ranked by win probability.</div>
+    <table><thead><tr><th class="num">Points</th><th>Pick</th><th>Game</th><th class="num">Win %</th><th>Market</th><th>Kickoff</th><th>Result</th></tr></thead><tbody>
+    ${rows.map((g) => `<tr><td class="num"><b>${g.confidence}</b></td><td><b>${g.pick}</b></td><td>${g.away} @ ${g.home}</td>
+      <td class="num">${pct(g.pick_prob)}</td><td>${esc(g.market_line || "—")}</td><td>${kickoff(g)}</td><td>${gameResult(g)}</td></tr>`).join("")}
+    </tbody></table>`;
+}
+
+function renderSurvivor() {
+  const used = STATIC ? {} : (DATA.used || {});
+  const allTeams = DATA.ratings.map((r) => r.team).sort();
+  const avail = DATA.survivor.filter((c) => !(c.team in used));
+  const top = avail[0];
+  let why = "";
+  if (top) {
+    why = `<b>${top.team}</b> ${top.home ? "vs" : "@"} ${top.opp}: ${pct(top.win_prob)} to win. `;
+    why += top.future_elite_weeks.length
+      ? `${top.team} also projects 75%+ in week${top.future_elite_weeks.length > 1 ? "s" : ""} ${top.future_elite_weeks.slice(0, 4).join(", ")}.`
+      : `${top.team} has few strong spots left on its schedule.`;
+  }
+  $("#tab-survivor").innerHTML = `
+    <div class="note">${STATIC ? "" : "Tick the teams you have already used this season. "}The list ranks ${STATIC ? "" : "available "}teams by this week's win chance.
+      Replaying 2006–2026 survivor seasons, taking the safest team each week survived longer than saving strong teams for later,
+      because most entries end within about five weeks. Future strong weeks are shown for information.</div>
+    ${top ? `<div class="card"><h3>Recommended: ${top.team}</h3>${why}</div>` : "<div class='card'>No available teams this week.</div>"}
+    <h2>Available teams this week</h2>
+    <table><thead><tr><th>Team</th><th>Opponent</th><th class="num">Win %</th><th>Future strong weeks (75%+)</th><th>Best future spot</th></tr></thead><tbody>
+    ${avail.slice(0, 12).map((c) => `<tr><td><b>${c.team}</b></td><td>${c.home ? "vs" : "@"} ${c.opp}</td><td class="num">${pct(c.win_prob)}</td>
+      <td>${c.future_elite_weeks.join(", ") || "—"}</td>
+      <td>${c.best_future ? `Wk ${c.best_future.week} ${c.best_future.home ? "vs" : "@"} ${c.best_future.opp} (${pct(c.best_future.prob)})` : "—"}</td></tr>`).join("")}
+    </tbody></table>
+    ${STATIC ? "" : `<h2>Teams already used</h2>
+    <div class="teams-grid">${allTeams.map((t) => `<label class="${t in used ? "used" : ""}"><input type="checkbox" data-team="${t}" ${t in used ? "checked" : ""}> ${t}</label>`).join("")}</div>`}`;
+  document.querySelectorAll("#tab-survivor input[type=checkbox]").forEach((cb) => cb.onchange = async () => {
+    const w = selWeek();
+    const r = await api("/api/survivor", { season: w.season, team: cb.dataset.team, week: w.week, used: cb.checked });
+    DATA.used = r.used;
+    renderSurvivor();
+  });
+}
+
+function renderRatings() {
+  $("#tab-ratings").innerHTML = `
+    <div class="note">Power = points better than an average team on a neutral field (offense + defense, opponent-adjusted,
+      recent games weighted more). Home-field advantage this season: ${DATA.hfa} pts.</div>
+    <table><thead><tr><th class="num">#</th><th>Team</th><th>Record</th><th class="num">Power</th><th class="num">Offense</th><th class="num">Defense</th></tr></thead><tbody>
+    ${DATA.ratings.map((r, i) => `<tr><td class="num">${i + 1}</td><td><b>${r.team}</b></td><td>${esc(r.record)}</td>
+      <td class="num">${r.power.toFixed(1)}</td><td class="num">${r.offense.toFixed(1)}</td><td class="num">${r.defense.toFixed(1)}</td></tr>`).join("")}
+    </tbody></table>`;
+}
+
+const rec = (a) => a ? `${a[0]}-${a[1]}${a.length > 2 && a[2] ? "-" + a[2] : ""}` : "—";
+const recPct = (a) => (a && a[0] + a[1]) ? ` (${(100 * a[0] / (a[0] + a[1])).toFixed(1)}%)` : "";
+const btRec = (r) => r && r.w + r.l ? `${r.w}-${r.l} (${(100 * r.pct).toFixed(1)}%)` : "—";
+
+const spr = (x) => x == null ? "—" : Math.abs(x) < 0.25 ? "PK" : (x > 0 ? "+" : "") + x.toFixed(1);
+
+function openerSection(L) {
+  if (!L) return "";
+  const t = L.totals;
+  const games = L.games.slice().reverse().map((g) => `<tr><td>${g.stype === 3 ? "P" : "Wk "}${g.week}</td><td>${g.game}</td>
+    <td><b>${g.side}</b></td><td>${spr(g.open_line)}</td><td>${spr(g.model_line)}</td><td class="num">${g.edge.toFixed(1)}</td>
+    <td>${spr(g.close_line)}</td><td>${g.moved == null ? "—" : g.moved === 0 ? "no move" : (g.moved > 0 ? "toward " : "away ") + Math.abs(g.moved).toFixed(1)}</td>
+    <td>${g.final ? resultChip(g.ats_open === 2 ? null : g.ats_open === 0) : ""}</td>
+    <td>${g.final ? resultChip(g.teaser_open === 2 ? null : g.teaser_open === 0) : ""}${g.wong ? ' <span class="chip pass">3/7</span>' : ""}</td>
+    <td class="small muted">${fmtDate(g.first_seen)}${g.early ? "" : ' <span class="chip pass" title="Loaded under ' + L.early_days + ' days before kickoff: not counted">late</span>'}</td></tr>`).join("");
+  return `
+    <h2>Opening-line tracking (started 2026 Week 14)</h2>
+    <div class="note">For each game the app saves DraftKings' opening line and the model's line from the <b>first time you load the week</b>
+      Only games first loaded ${L.early_days}+ days before kickoff count (a later model line already knows the week's QB and injury news
+      that moved the market), and only those where the model was ${L.min_edge}+ points from the opener. For Sunday games, load the week by Wednesday.
+      A 2025–26 test found the line moved toward the model 75% of the time and the model's side went 56.6% against the opener,
+      but on only ~130 games. Break-even: 52.4% against the spread, 73.9% per leg for a 2-team 6-point teaser at -120.
+      This is an experiment, not a safe bet.</div>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${rec(t.moved)}</div><div class="l">Line moved toward the model${recPct(t.moved)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.ats_open)}</div><div class="l">Model side vs the opener${recPct(t.ats_open)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.teaser_open)}</div><div class="l">6-pt teaser leg from the opener${recPct(t.teaser_open)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.wong_teaser)}</div><div class="l">Teaser through 3 and 7, edge 1+${recPct(t.wong_teaser)}</div></div>
+    </div>
+    <p class="small muted">${t.tracked} games tracked, ${t.early} loaded early enough to count, ${t.final} finished, ${t.edge_games} counted with a ${L.min_edge}+ point gap. Lines are for the model's side.
+      "Moved" compares the opener with the line at your last load before kickoff.</p>
+    <table><thead><tr><th>Week</th><th>Game</th><th>Model side</th><th>Opened</th><th>Model</th><th class="num">Gap</th><th>Kickoff line</th><th>Move</th>
+      <th>vs opener</th><th>Teaser +6</th><th>First loaded</th></tr></thead>
+    <tbody>${games || "<tr><td colspan=11 class=muted>Nothing tracked yet. Load a week before kickoff to start.</td></tr>"}</tbody></table>`;
+}
+
+async function loadRecord() {
+  const el = $("#tab-record");
+  el.innerHTML = "<p class='muted'>Loading…</p>";
+  try { REC = await api(`/api/record?season=${CAL.season}`); } catch (e) { el.innerHTML = `<p class='status error'>${esc(e.message)}</p>`; return; }
+  const t = REC.record.totals;
+  const weeks = REC.record.weeks.map((w) => `<tr><td>${w.stype === 3 ? "Playoffs " : "Week "}${w.week}</td><td>${rec(w.su)}${recPct(w.su)}</td>
+    <td>${rec(w.ats)}</td><td>${rec(w.best)}</td><td>${w.conf_pts} / ${w.conf_max}</td></tr>`).join("");
+  const bt = REC.backtest || {};
+  const btRows = Object.entries(bt).sort().reverse().map(([yr, d]) => {
+    const s = d.summary;
+    return `<tr><td>${yr}</td><td>${s.games}</td><td>${btRec(s.picks_su)}</td><td>${btRec(s.market_fav_su)}</td><td>${btRec(s.model_only_su)}</td>
+      <td>${btRec(s.ats_all)}</td><td>${btRec(s.tier_strong)}</td><td>${btRec(s.tier_lean)}</td></tr>`;
+  }).join("");
+  el.innerHTML = `
+    <h2>This season's saved picks</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${rec(t.su)}</div><div class="l">Straight up${recPct(t.su)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.ats)}</div><div class="l">Against the spread (all)${recPct(t.ats)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.strong)}</div><div class="l">"Strong" spread flags${recPct(t.strong)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.best)}</div><div class="l">Best bets${recPct(t.best)}</div></div>
+      <div class="kpi"><div class="v">${t.conf_pts} / ${t.conf_max}</div><div class="l">Confidence points</div></div>
+    </div>
+    <table><thead><tr><th>Week</th><th>Straight up</th><th>ATS</th><th>Best bets</th><th>Confidence pts</th></tr></thead>
+    <tbody>${weeks || "<tr><td colspan=5 class=muted>No graded picks yet. Picks are saved when you load or refresh a week before kickoff, and graded after the games end.</td></tr>"}</tbody></table>
+
+    ${openerSection(REC.lines)}
+
+    <h2>Backtest (walk-forward: each week predicted using only earlier games)</h2>
+    <div class="note">Shows how the method would have done historically. It uses who actually started at QB and the final injury reports, but no weather data. "Market favorite" is simply
+      picking the DraftKings favorite; it is the benchmark to beat. ${STATIC ? "" : '<button id="btBtn">Run / update backtest</button>'}</div>
+    <table><thead><tr><th>Season</th><th>Games</th><th>Our picks SU</th><th>Market favorite SU</th><th>Model alone SU</th><th>ATS all</th><th>ATS "strong"</th><th>ATS "lean"</th></tr></thead>
+    <tbody>${btRows || "<tr><td colspan=8 class=muted>Not run yet — click the button (takes about a minute the first time).</td></tr>"}</tbody></table>`;
+  if (STATIC) return;
+  $("#btBtn").onclick = async () => {
+    $("#btBtn").disabled = true; $("#btBtn").textContent = "Running…";
+    try { await api("/api/backtest", { season: CAL.season }); } catch (e) { alert(e.message); }
+    loadRecord();
+  };
+}
+
+// ---------- news panel ----------
+function tierChip(g) {
+  const t = g.ats.tier;
+  if (t === "check" && STATIC) return `<span class="chip check">check news</span>`;
+  if (t === "check") return `<button class="chip check linkchip" data-news="${g.id}" title="Show the news behind this gap">check news ▸</button>`;
+  return `<span class="chip ${t}">${tierLabel(t)}</span>`;
+}
+
+const fmtDate = (s) => s ? new Date(s).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+
+async function openNews(id) {
+  const g = DATA.games.find((x) => x.id === id);
+  if (!g) return;
+  const body = $("#modalBody");
+  $("#modal").classList.remove("hidden");
+  const gap = g.ats && g.ats.tier === "check"
+    ? `<div class="note"><b>Why "check news"?</b> The market has <b>${esc(g.market_line)}</b> but the model has <b>${esc(g.model_line)}</b> —
+       ${g.ats.edge.toFixed(1)} points apart. Gaps this big usually mean news the model can't see. Read the items below: if they
+       explain the gap (key starters out, QB news), trust the market and skip the spread.</div>` : "";
+  body.innerHTML = `<h2>${g.away} @ ${g.home} — news</h2>${gap}<p class="muted">Loading news…</p>`;
+  let n;
+  try {
+    n = await api(`/api/news?game=${g.id}&home=${g.home}&away=${g.away}&home_name=${encodeURIComponent(g.home_name)}&away_name=${encodeURIComponent(g.away_name)}`);
+  } catch (e) { body.innerHTML = `<h2>${g.away} @ ${g.home}</h2><p class="status error">${esc(e.message)}</p>`; return; }
+  const items = n.items.map((i) => `<li><span class="tag">${esc(i.kind)}</span> ${i.url ? `<a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.headline)}</a>` : esc(i.headline)}
+      <span class="muted small">${fmtDate(i.date)}</span>${i.teaser ? `<div class="small">${esc(i.teaser)}</div>` : ""}</li>`).join("")
+    || "<li class='muted'>No ESPN stories for this game yet.</li>";
+  const players = (t) => (n.players[t] || []).map((p) => `<li><b>${esc(p.pos)} ${esc(p.name)}</b> <span class="chip ${p.status === "Out" || p.status === "Injured Reserve" ? "loss" : p.status === "Active" ? "win" : "pass"}">${esc(p.status)}</span>
+      <span class="muted small">${fmtDate(p.date)}</span><div class="small">${esc(p.note)}</div></li>`).join("") || "<li class='muted'>No recent player notes.</li>";
+  const note = (DATA.notes || {})[g.id];
+  body.innerHTML = `<h2>${g.away} @ ${g.home} — news</h2>${gap}
+    ${note ? `<div class="claude"><b>Claude's review:</b> ${esc(note)}</div>` : ""}
+    <h3>Stories</h3><ul class="newslist">${items}</ul>
+    <div class="two"><div><h3>${g.away} player notes</h3><ul class="newslist">${players(g.away)}</ul></div>
+      <div><h3>${g.home} player notes</h3><ul class="newslist">${players(g.home)}</ul></div></div>
+    <p><a href="${esc(n.links.gamecast)}" target="_blank" rel="noopener">ESPN game page ↗</a> ·
+       <a href="${esc(n.links.search)}" target="_blank" rel="noopener">Search Google News ↗</a></p>`;
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-news]");
+  if (b) { e.preventDefault(); openNews(b.dataset.news); return; }
+  if (e.target.id === "modal" || e.target.closest(".modal-close")) $("#modal").classList.add("hidden");
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#modal").classList.add("hidden"); });
+
+init();

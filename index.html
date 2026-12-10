@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFL Picks</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">NFL Picks <span id="seasonLabel" class="muted"></span></div>
+  <div class="controls">
+    <select id="weekSel" aria-label="Week"></select>
+    <button id="refreshBtn" class="primary" title="Download the latest lines, injuries and weather, then re-run the model">Refresh data &amp; re-run</button>
+  </div>
+  <div id="genLabel" class="muted small"></div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="picks" class="active">Picks</button>
+  <button data-tab="spreads">Spreads</button>
+  <button data-tab="predictions">Predictions</button>
+  <button data-tab="confidence">Confidence</button>
+  <button data-tab="survivor">Survivor</button>
+  <button data-tab="record">Record</button>
+  <button data-tab="ratings">Power ratings</button>
+</nav>
+
+<div id="status" class="status hidden"></div>
+
+<main>
+  <section id="tab-picks" class="tab"></section>
+  <section id="tab-spreads" class="tab hidden"></section>
+  <section id="tab-predictions" class="tab hidden"></section>
+  <section id="tab-confidence" class="tab hidden"></section>
+  <section id="tab-survivor" class="tab hidden"></section>
+  <section id="tab-record" class="tab hidden"></section>
+  <section id="tab-ratings" class="tab hidden"></section>
+</main>
+
+<footer class="muted small">
+  Data: ESPN (scores, stats, injuries, DraftKings lines) and Open-Meteo (weather). Picks are estimates, not guarantees.
+</footer>
+<div id="modal" class="modal hidden">
+  <div class="modal-box"><button class="modal-close" aria-label="Close">×</button><div id="modalBody"></div></div>
+</div>
+<script>window.NFL_STATIC = true;</script>
+<script src="app.js"></script>
+</body>
+</html>
