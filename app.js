@@ -81,7 +81,32 @@ function renderAll() {
   const gen = new Date(DATA.generated);
   $("#genLabel").textContent = `Updated ${gen.toLocaleString()}`;
   renderPicks(); renderSpreads(); renderPredictions(); renderConfidence(); renderSurvivor(); renderRatings();
+  mobilize();
 }
+
+// ---------- phone layout ----------
+// Phones (style.css, max-width 640px) show each table row as a card, labeling each value with its column
+// header, and fold long explanation notes behind "How to read this". Computers see the normal layout.
+const PHONE = window.matchMedia("(max-width: 640px)");
+function mobilize(root = document) {
+  root.querySelectorAll("table:not(.compact)").forEach((t) => {   // .compact tables are narrow enough to stay tables
+    const heads = [...t.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => {
+      if (heads[i] && !td.hasAttribute("data-label")) td.setAttribute("data-label", heads[i]);
+    }));
+  });
+  root.querySelectorAll(".note").forEach((n) => {
+    if (n.closest("details") || n.textContent.length < 220) return;
+    const d = document.createElement("details");
+    d.className = "fold";
+    d.open = !PHONE.matches;
+    d.innerHTML = "<summary>How to read this</summary>";
+    n.replaceWith(d);
+    d.appendChild(n);
+  });
+}
+PHONE.addEventListener("change", () => document.querySelectorAll("details.fold").forEach((d) => d.open = !PHONE.matches));
 
 function kickoff(g) {
   const d = new Date(g.date);
@@ -258,6 +283,7 @@ function renderSurvivor() {
     const r = await api("/api/survivor", { season: w.season, team: cb.dataset.team, week: w.week, used: cb.checked });
     DATA.used = r.used;
     renderSurvivor();
+    mobilize($("#tab-survivor"));
   });
 }
 
@@ -269,7 +295,7 @@ function renderRatings() {
       on defense (both from points and yards per play, opponent-adjusted, recent games weighted more). Power is half
       Offense + Defense and half an Elo rating built from wins and margins since 1999, so the columns don't add up exactly. Home-field advantage
       this season: ${DATA.hfa} pts.</div>
-    <table><thead><tr><th class="num">#</th><th>Team</th><th>Record</th><th class="num">Power</th><th class="num">Offense</th><th class="num">Defense</th></tr></thead><tbody>
+    <table class="compact"><thead><tr><th class="num">#</th><th>Team</th><th>Record</th><th class="num">Power</th><th class="num">Offense</th><th class="num">Defense</th></tr></thead><tbody>
     ${DATA.ratings.map((r, i) => `<tr><td class="num">${i + 1}</td><td><b>${r.team}</b></td><td>${esc(r.record)}</td>
       <td class="num">${r.power.toFixed(1)}</td><td class="num">${r.offense.toFixed(1)}</td><td class="num">${r.defense.toFixed(1)}</td></tr>`).join("")}
     </tbody></table>`;
@@ -343,6 +369,7 @@ async function loadRecord() {
       picking the DraftKings favorite; it is the benchmark to beat. ${STATIC ? "" : '<button id="btBtn">Run / update backtest</button>'}</div>
     <table><thead><tr><th>Season</th><th>Games</th><th>Our picks SU</th><th>Market favorite SU</th><th>Model alone SU</th><th>ATS all</th><th>ATS "strong"</th><th>ATS "lean"</th></tr></thead>
     <tbody>${btRows || "<tr><td colspan=8 class=muted>Not run yet — click the button (takes about a minute the first time).</td></tr>"}</tbody></table>`;
+  mobilize(el);
   if (STATIC) return;
   $("#btBtn").onclick = async () => {
     $("#btBtn").disabled = true; $("#btBtn").textContent = "Running…";

@@ -96,3 +96,43 @@ details.how summary { cursor: pointer; color: #555; }
 details.how .note { margin-top: 8px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 900px) { .two { grid-template-columns: 1fr; } .grid { grid-template-columns: 1fr; } }
+details.fold { margin: 0 0 14px; font-size: inherit; }
+details.fold > summary { color: var(--accent); font-weight: 600; margin-bottom: 8px; }
+@media (min-width: 641px) { details.fold > summary { display: none; } }
+
+/* ---------- phones ---------- */
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  .top { padding: 10px 12px; gap: 8px; }
+  .brand { font-size: 18px; }
+  .controls { margin-left: 0; width: 100%; }
+  .controls select { flex: 1; }
+  .tabs { flex-wrap: wrap; padding: 0 6px; overflow-x: visible; }
+  .tabs button { padding: 8px 10px; }
+  main { padding: 12px 10px 30px; }
+  .status { margin: 10px 10px 0; }
+  .card { padding: 12px; }
+  .game-head { flex-wrap: wrap; }
+  .inj { columns: 1; }
+  .kpi { flex: 1 1 calc(50% - 6px); min-width: 0; padding: 10px 12px; }
+  .kpi .v { font-size: 19px; }
+  .rec-foot { gap: 12px; }
+  .modal { padding: 10px 6px; }
+  .modal-box { padding: 14px; }
+
+  table.compact th, table.compact td { padding: 6px 5px; font-size: 13px; }
+  table.compact th { font-size: 11px; letter-spacing: 0; }
+
+  /* tables become a stack of cards: one card per row, each value labeled with its column */
+  table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
+  table.stack { background: none; border: none; }
+  table.stack thead { display: none; }
+  table.stack tr { background: #fff; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; padding: 6px 0; }
+  table.stack td { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 4px 8px; border: none; padding: 3px 12px; text-align: right; }
+  table.stack td::before { content: attr(data-label); flex: none; margin-right: auto; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .3px; text-align: left; }
+  table.stack td:first-child { display: block; text-align: left; font-weight: 600; font-size: 15px; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  table.stack td:first-child::before { content: none; }
+  table.stack td:empty { display: none; }
+  table.stack td[colspan] { display: block; text-align: left; }
+  table.stack td[colspan]::before { content: none; }
+}
