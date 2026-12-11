@@ -22,6 +22,7 @@ main { padding: 16px 20px 40px; max-width: 1400px; margin: 0 auto; }
 footer { text-align: center; padding: 16px; }
 .status { margin: 12px 20px 0; padding: 10px 14px; border-radius: 8px; background: #e8f1fb; color: #0b3d75; }
 .status.error { background: #fdecea; color: var(--bad); }
+.status.stale { background: #fff4d6; color: #7a5200; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }

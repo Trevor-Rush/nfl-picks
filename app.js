@@ -45,11 +45,18 @@ async function init() {
   if (STATIC) {
     $("#refreshBtn").classList.add("hidden");
     document.querySelector("footer").insertAdjacentHTML("afterbegin",
-      "Read-only shared copy, updated Tuesdays and Sunday mornings. ");
+      "Read-only shared copy, updated Tuesday, Thursday and Sunday mornings. ");
   }
   try {
     CAL = await api("/api/calendar");
   } catch (e) { status("Could not reach ESPN: " + e.message, true); return; }
+  if (STATIC && CAL.exported) {                   // the weekly task re-uploads every 2-3 days
+    const ex = new Date(CAL.exported), days = (Date.now() - ex) / 864e5;
+    const when = ex.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    $("#seasonLabel").insertAdjacentHTML("afterend", ` <span class="muted small">· site updated ${esc(when)}</span>`);
+    if (days > 4) $("#status").insertAdjacentHTML("beforebegin",
+      `<div class="status stale">This copy was last updated ${Math.floor(days)} days ago, so lines, injuries and results may be out of date.</div>`);
+  }
   $("#seasonLabel").textContent = `${CAL.season} season`;
   $("#weekSel").innerHTML = CAL.weeks.map((w) =>
     `<option value="${w.stype}-${w.week}">${esc(w.label)}${w.record ? ` (${w.record})` : ""}${w.stype === CAL.stype && w.week === CAL.week ? " (current)" : ""}</option>`).join("");
