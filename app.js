@@ -63,32 +63,39 @@ async function init() {
   $("#weekSel").value = `${CAL.stype}-${CAL.week}`;
   const h = parseHash();                         // a shared link can open a given week and tab
   if (h.week && [...$("#weekSel").options].some((o) => o.value === h.week)) $("#weekSel").value = h.week;
+  PENDING_GAME = h.game;
   showTab(h.tab || "picks", true);
   loadWeek(false);
 }
 
 // ---------- links: #week-14/predictions (regular season) or #playoffs-2/spreads ----------
 const TABS = ["picks", "spreads", "predictions", "confidence", "survivor", "record", "ratings"];
+// one game: #week-14/picks/401772938 opens the Picks tab and scrolls to that game's card
+let PENDING_GAME = null;
+if (location.hash.match(/\/\d+$/)) history.scrollRestoration = "manual";   // don't let the browser undo the jump
 function parseHash() {
-  const m = location.hash.match(/^#(week|playoffs)-(\d+)(?:\/(\w+))?/);
+  const m = location.hash.match(/^#(week|playoffs)-(\d+)(?:\/(\w+))?(?:\/(\d+))?/);
   const tab = location.hash.match(/^#(?:[\w-]+\/)?(\w+)$/);
-  return { week: m ? `${m[1] === "week" ? 2 : 3}-${m[2]}` : null,
+  return { week: m ? `${m[1] === "week" ? 2 : 3}-${m[2]}` : null, game: m && m[4] ? m[4] : null,
            tab: m ? (TABS.includes(m[3]) ? m[3] : null) : (tab && TABS.includes(tab[1]) ? tab[1] : null) };
 }
 function currentTab() { return document.querySelector("#tabs button.active")?.dataset.tab || "picks"; }
 function setHash(replace) {
   const [st, wk] = $("#weekSel").value.split("-");
   const h = `#${st === "3" ? "playoffs" : "week"}-${wk}/${currentTab()}`;
-  if (location.hash === h) return;
+  if (location.hash === h || location.hash.startsWith(h + "/")) return;     // keep a game link as it is
   if (replace) history.replaceState(null, "", h); else location.hash = h;   // new entry: the back button works
 }
 window.addEventListener("hashchange", () => {
   const h = parseHash();
-  if (h.week && h.week !== $("#weekSel").value && [...$("#weekSel").options].some((o) => o.value === h.week)) {
+  const switching = h.week && h.week !== $("#weekSel").value && [...$("#weekSel").options].some((o) => o.value === h.week);
+  if (h.game) PENDING_GAME = h.game;
+  if (switching) {
     $("#weekSel").value = h.week;
     loadWeek(false, true);
   }
   if (h.tab && h.tab !== currentTab()) showTab(h.tab, true);
+  if (!switching && PENDING_GAME && DATA) { scrollToGame(PENDING_GAME); PENDING_GAME = null; }
 });
 
 function showTab(name, fromHash) {
@@ -109,6 +116,11 @@ async function loadWeek(refresh, fromHash) {
                    : await api(`/api/week?season=${w.season}&stype=${w.stype}&week=${w.week}`);
     status("");
     renderAll();
+    if (PENDING_GAME) {        // opened from a game link: jump once the cards (and their logos) have laid out
+      const id = PENDING_GAME; PENDING_GAME = null;
+      requestAnimationFrame(() => scrollToGame(id, true));
+      setTimeout(() => scrollToGame(id, true), 400);
+    }
   } catch (e) { status("Error: " + e.message, true); }
   $("#refreshBtn").disabled = false;
 }
@@ -163,6 +175,39 @@ function gameResult(g) {
   return resultChip(p === (m > 0 ? g.home : g.away));
 }
 
+// main team colors, for the stripe across the top of each game card (away on the left, home on the right)
+const TEAM_COLORS = {
+  ARI: "#97233F", ATL: "#A71930", BAL: "#241773", BUF: "#00338D", CAR: "#0085CA", CHI: "#C83803", CIN: "#FB4F14",
+  CLE: "#FF3C00", DAL: "#003594", DEN: "#FB4F14", DET: "#0076B6", GB: "#203731", HOU: "#03202F", IND: "#002C5F",
+  JAX: "#006778", KC: "#E31837", LV: "#A5ACAF", LAC: "#0080C6", LAR: "#003594", MIA: "#008E97", MIN: "#4F2683",
+  NE: "#002244", NO: "#D3BC8D", NYG: "#0B2265", NYJ: "#125740", PHI: "#004C54", PIT: "#FFB612", SF: "#AA0000",
+  SEA: "#69BE28", TB: "#D50A0A", TEN: "#4B92DB", WSH: "#5A1414",
+};
+const teamColor = (t) => TEAM_COLORS[t] || "var(--line)";
+const shortTime = (iso) => new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+
+function gameLink(id) {
+  const [st, wk] = $("#weekSel").value.split("-");
+  return `${location.origin}${location.pathname}#${st === "3" ? "playoffs" : "week"}-${wk}/picks/${id}`;
+}
+async function copyGameLink(btn) {
+  const url = gameLink(btn.dataset.link);
+  try {
+    await navigator.clipboard.writeText(url);
+    btn.textContent = "Copied ✓";
+  } catch (e) {                          // no clipboard access: put the link in the address bar instead
+    history.replaceState(null, "", url);
+    btn.textContent = "Link in address bar";
+  }
+  setTimeout(() => (btn.textContent = "🔗 Link"), 2000);
+}
+function scrollToGame(id, instant) {
+  const card = document.getElementById("game-" + id);
+  if (!card) return;
+  window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - 8, behavior: instant ? "auto" : "smooth" });
+  card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+}
+
 function teamHtml(abbr, logo, rec) {
   return `<span class="team">${logo ? `<img src="${esc(logo)}" alt="">` : ""}${esc(abbr)} <span class="rec">${esc(rec)}</span></span>`;
 }
@@ -179,15 +224,19 @@ function renderPicks() {
     const inj = g.injuries || {};
     const injList = (t) => (inj[t]?.all || []).map((p) => `<li>${esc(p.pos)} ${esc(p.name)} — ${esc(p.status)}${p.detail ? " (" + esc(p.detail) + ")" : ""}</li>`).join("") || "<li class='muted'>none listed</li>";
     const note = notes[g.id] || notes[`${g.away}@${g.home}`];
-    return `<div class="card" id="game-${g.id}">
+    const chg = g.state === "pre" && g.changes && g.changes.length && g.prev
+      ? `<div class="changes"><b>Changed since ${esc(shortTime(g.prev.at))}:</b><ul>${g.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>` : "";
+    return `<div class="card game" id="game-${g.id}" style="--away:${teamColor(g.away)};--home:${teamColor(g.home)}">
       <div class="game-head">${teamHtml(g.away, g.away_logo, g.away_record)}<span class="at">@</span>${teamHtml(g.home, g.home_logo, g.home_record)}
-        <div class="kick">${score || kickoff(g)}${g.neutral ? "<div>Neutral site</div>" : ""}</div></div>
+        <div class="kick">${score || kickoff(g)}${g.neutral ? "<div>Neutral site</div>" : ""}
+          <button class="linkbtn" data-link="${g.id}" title="Copy a link that opens this game">🔗 Link</button></div></div>
       <div class="pickrow"><span class="pickbadge">${esc(pick)}</span>
         <div class="bar"><div style="width:${Math.round(prob * 100)}%"></div></div><span class="pct">${pct(prob)}</span> ${gameResult(g)}</div>
       <div class="lines"><span>Market: <b>${esc(g.market_line || "—")}</b></span><span>Model: <b>${esc(g.model_line)}</b></span>
         <span>Proj: ${g.away} ${g.proj_away} – ${g.proj_home} ${g.home}</span></div>
       <div class="lines">${atsHtml}</div>
       <div class="verdict">${esc(g.verdict)}</div>
+      ${chg}
       <details class="fold why" ${PHONE.matches ? "" : "open"}><summary>Why this pick</summary>
         ${g.weather && g.weather.label ? `<div class="wx">Weather: ${esc(g.weather.label)}</div>` : ""}
         <ul class="writeup">${g.writeup.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></details>
@@ -205,9 +254,38 @@ function renderPicks() {
   $("#tab-picks").innerHTML = `${retro}${glance()}<div class="grid">${cards.join("")}</div>`;
   document.querySelectorAll("#tab-picks .glance-item").forEach((a) => a.onclick = (e) => {
     e.preventDefault();      // scroll to the card without changing the link in the address bar
-    const card = document.getElementById(a.dataset.card);
-    if (card) window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - 8, behavior: "smooth" });
+    scrollToGame(a.dataset.card.slice(5));
   });
+}
+document.addEventListener("click", (e) => {          // buttons inside re-rendered tabs
+  const b = e.target.closest(".linkbtn, .printbtn");
+  if (!b) return;
+  if (b.classList.contains("linkbtn")) copyGameLink(b); else printSheet();
+});
+
+// ---------- printable pick sheet: every game on one page, with a blank column for your own picks ----------
+function printSheet() {
+  const w = selWeek();
+  const label = $("#weekSel").selectedOptions[0]?.textContent.replace(/\s*\(.*$/, "") || `Week ${w.week}`;
+  const rows = [...DATA.games].sort((a, b) => new Date(a.date) - new Date(b.date) || String(a.id).localeCompare(String(b.id))).map((g) => {
+    const started = g.state !== "pre" && g.saved;
+    const pick = started ? g.saved.pick : g.pick, prob = started ? g.saved.pick_prob : g.pick_prob;
+    const a = g.ats, s = g.saved, sp = s && s.spread_home;      // started games: the line saved before kickoff
+    const market = g.market_line || (sp != null ? (Math.abs(sp) < 0.25 ? "PK" : `${sp < 0 ? g.home : g.away} -${Math.abs(sp)}`) : "—");
+    const sideLine = (t) => { const v = t === g.home ? sp : -sp; return `${t} ${v > 0 ? "+" : ""}${v}`; };
+    const call = a ? `${esc(a.line)} (${esc(tierLabel(a.tier))})` : (s && s.ats_side && sp != null ? esc(sideLine(s.ats_side)) : "—");
+    return `<tr><td>${kickoff(g)}</td><td>${g.away} @ ${g.home}</td><td><b>${esc(pick)}</b></td><td class="num">${pct(prob)}</td>
+      <td class="num">${g.confidence ?? ""}</td><td>${esc(market)}</td><td>${call}</td><td class="blank"></td></tr>`;
+  }).join("");
+  let el = $("#printSheet");
+  if (!el) { el = document.createElement("div"); el.id = "printSheet"; document.body.appendChild(el); }
+  el.innerHTML = `<h1>NFL Picks · ${esc(label)}, ${CAL.season}</h1>
+    <div class="sub">Model run ${esc(new Date(DATA.generated).toLocaleString())}. Win % is the chance the pick wins straight up;
+      points are confidence points (highest = surest).</div>
+    <table><thead><tr><th>Kickoff</th><th>Game</th><th>Pick</th><th class="num">Win %</th><th class="num">Points</th>
+      <th>Market</th><th>Spread call</th><th>My pick</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="foot">Estimates, not guarantees. No spread is safe: in the 2019–2026 backtest the spread flags were close to a coin flip.</div>`;
+  window.print();
 }
 
 // one line per game: pick, chance, and the result once it's final; tap to jump to the game's card
@@ -223,12 +301,18 @@ function glance() {
       ok ? w++ : l++;
       res = `<span class="dot ${ok ? "win" : "loss"}" title="${ok ? "correct" : "wrong"}">${ok ? "✓" : "✗"}</span>`;
     } else if (g.state === "in") res = `<span class="dot live" title="in progress">●</span>`;
+    const changed = g.state === "pre" && g.changes && g.changes.length
+      ? `<span class="chg" title="Changed since the last update: ${esc(g.changes.join("; "))}">Δ</span>` : "";
     return `<a href="#" class="glance-item" data-card="game-${g.id}">
-      <span class="g-game">${g.away} @ ${g.home}</span><span class="g-pick"><b>${esc(pick)}</b> ${pct(prob)}</span>${res}</a>`;
+      <span class="g-game">${g.away} @ ${g.home}</span>${changed}<span class="g-pick"><b>${esc(pick)}</b> ${pct(prob)}</span>${res}</a>`;
   });
   const allDone = DATA.games.every((g) => g.state === "post");
   const done = w + l ? ` · ${allDone ? "went" : ""} <b>${w}-${l}</b>${allDone ? "" : " so far"}` : "";
-  return `<div class="glance"><div class="glance-head">This week at a glance${done}</div><div class="glance-grid">${items.join("")}</div></div>`;
+  const anyChg = DATA.games.some((g) => g.state === "pre" && g.changes && g.changes.length);
+  return `<div class="glance"><div class="glance-head"><span>This week at a glance${done}</span>
+      <button class="printbtn" title="A one-page sheet of every pick, for printing">🖨 Print sheet</button></div>
+    <div class="glance-grid">${items.join("")}</div>
+    ${anyChg ? `<div class="small muted" style="margin-top:6px"><span class="chg">Δ</span> = line, pick, spread call or injuries changed since the last update (details on the game card)</div>` : ""}</div>`;
 }
 
 function renderSpreads() {
@@ -309,7 +393,8 @@ function atsResult(g) {
 function renderConfidence() {
   const rows = [...DATA.games].sort((a, b) => b.confidence - a.confidence);
   $("#tab-confidence").innerHTML = `
-    <div class="note">Confidence points: assign the highest number to the pick the model is surest about. Ranked by win probability.</div>
+    <div class="note">Confidence points: assign the highest number to the pick the model is surest about. Ranked by win probability.
+      <button class="printbtn" style="margin-left:8px">🖨 Print sheet</button></div>
     <table><thead><tr><th class="num">Points</th><th>Pick</th><th>Game</th><th class="num">Win %</th><th>Market</th><th>Kickoff</th><th>Result</th></tr></thead><tbody>
     ${rows.map((g) => `<tr><td class="num"><b>${g.confidence}</b></td><td><b>${g.pick}</b></td><td>${g.away} @ ${g.home}</td>
       <td class="num">${pct(g.pick_prob)}</td><td>${esc(g.market_line || "—")}</td><td>${kickoff(g)}</td><td>${gameResult(g)}</td></tr>`).join("")}
