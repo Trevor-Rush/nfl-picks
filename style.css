@@ -58,8 +58,6 @@ footer { text-align: center; padding: 16px; }
 .team .rec { font-weight: 400; color: var(--muted); font-size: 12px; }
 .at { color: var(--muted); }
 .kick { margin-left: auto; text-align: right; color: var(--muted); font-size: 12px; }
-.linkbtn { border: none; background: none; padding: 2px 4px; color: var(--muted); font-size: 12px; margin-left: 2px; }
-.linkbtn:hover { color: var(--accent); text-decoration: underline; }
 .score { font-weight: 700; color: var(--ink); font-size: 14px; }
 .pickrow { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; }
 .pickbadge { background: var(--badge); color: #fff; border-radius: 6px; padding: 3px 10px; font-weight: 700; }

@@ -186,21 +186,6 @@ const TEAM_COLORS = {
 const teamColor = (t) => TEAM_COLORS[t] || "var(--line)";
 const shortTime = (iso) => new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 
-function gameLink(id) {
-  const [st, wk] = $("#weekSel").value.split("-");
-  return `${location.origin}${location.pathname}#${st === "3" ? "playoffs" : "week"}-${wk}/picks/${id}`;
-}
-async function copyGameLink(btn) {
-  const url = gameLink(btn.dataset.link);
-  try {
-    await navigator.clipboard.writeText(url);
-    btn.textContent = "Copied ✓";
-  } catch (e) {                          // no clipboard access: put the link in the address bar instead
-    history.replaceState(null, "", url);
-    btn.textContent = "Link in address bar";
-  }
-  setTimeout(() => (btn.textContent = "🔗 Link"), 2000);
-}
 function scrollToGame(id, instant) {
   const card = document.getElementById("game-" + id);
   if (!card) return;
@@ -218,7 +203,10 @@ function renderPicks() {
     const live = g.state !== "pre";
     const pick = live && g.saved ? g.saved.pick : g.pick;
     const prob = live && g.saved ? g.saved.pick_prob : g.pick_prob;
-    const score = live && g.home_score != null ? `<div class="score">${g.away} ${g.away_score} – ${g.home_score} ${g.home}</div><div>${esc(g.status_detail)}</div>` : "";
+    // scores only once final: the data is refreshed a few times a week, so a mid-game score would be stale
+    const score = g.state === "post" && g.home_score != null
+      ? `<div class="score">${g.away} ${g.away_score} – ${g.home_score} ${g.home}</div><div>${esc(g.status_detail)}</div>`
+      : g.state === "in" ? `${kickoff(g)}<div>In progress</div>` : "";
     const ats = g.ats;
     const atsHtml = ats ? `<span>Spread: <b>${esc(ats.line)}</b> ${tierChip(g)}${ats.best_bet ? ' <span class="chip best">top edge</span>' : ""}</span>` : "<span class='muted'>No line posted</span>";
     const inj = g.injuries || {};
@@ -228,8 +216,7 @@ function renderPicks() {
       ? `<div class="changes"><b>Changed since ${esc(shortTime(g.prev.at))}:</b><ul>${g.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>` : "";
     return `<div class="card game" id="game-${g.id}" style="--away:${teamColor(g.away)};--home:${teamColor(g.home)}">
       <div class="game-head">${teamHtml(g.away, g.away_logo, g.away_record)}<span class="at">@</span>${teamHtml(g.home, g.home_logo, g.home_record)}
-        <div class="kick">${score || kickoff(g)}${g.neutral ? "<div>Neutral site</div>" : ""}
-          <button class="linkbtn" data-link="${g.id}" title="Copy a link that opens this game">🔗 Link</button></div></div>
+        <div class="kick">${score || kickoff(g)}${g.neutral ? "<div>Neutral site</div>" : ""}</div></div>
       <div class="pickrow"><span class="pickbadge">${esc(pick)}</span>
         <div class="bar"><div style="width:${Math.round(prob * 100)}%"></div></div><span class="pct">${pct(prob)}</span> ${gameResult(g)}</div>
       <div class="lines"><span>Market: <b>${esc(g.market_line || "—")}</b></span><span>Model: <b>${esc(g.model_line)}</b></span>
@@ -258,9 +245,7 @@ function renderPicks() {
   });
 }
 document.addEventListener("click", (e) => {          // buttons inside re-rendered tabs
-  const b = e.target.closest(".linkbtn, .printbtn");
-  if (!b) return;
-  if (b.classList.contains("linkbtn")) copyGameLink(b); else printSheet();
+  if (e.target.closest(".printbtn")) printSheet();
 });
 
 // ---------- printable pick sheet: every game on one page, with a blank column for your own picks ----------
