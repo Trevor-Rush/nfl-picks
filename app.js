@@ -317,10 +317,11 @@ function renderSpreads() {
       check the Record tab, which tracks how these flags do from here on. Gaps of 7+ points are marked "check news": that usually means the market knows something
       the model doesn't (a benched or injured QB, late news). "Top edge" marks the three biggest "strong" gaps.
       Cover % uses the market-weighted projection, so it is deliberately conservative.</div>
-    <table><thead><tr><th>Game</th><th>Opened</th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Result</th></tr></thead>
+    <table><thead><tr><th>Game</th><th title="DraftKings' line when the app first saved this week">Early</th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Result</th></tr></thead>
     <tbody>${tr || "<tr><td colspan=10 class=muted>No lines posted yet.</td></tr>"}</tbody></table>
-    <div class="note">"Opened" is DraftKings' opening line. The model's line against the opener is being tracked on the Record tab
-      (an early-week test suggested the line usually moves toward the model; not yet proven).</div>`;
+    <div class="note">"Early" is DraftKings' line when the app first saved this week (normally Tuesday morning), the kind of line a
+      pool that locks early would use. The model against it is tracked on the Record tab (a 2025 test suggested the line usually
+      moves toward the model; not yet proven).</div>`;
 }
 
 function renderPredictions() {
@@ -448,25 +449,26 @@ function openerSection(L) {
     <td>${spr(g.close_line)}</td><td>${g.moved == null ? "—" : g.moved === 0 ? "no move" : (g.moved > 0 ? "toward " : "away ") + Math.abs(g.moved).toFixed(1)}</td>
     <td>${g.final ? resultChip(g.ats_open === 2 ? null : g.ats_open === 0) : ""}</td>
     <td>${g.final ? resultChip(g.teaser_open === 2 ? null : g.teaser_open === 0) : ""}${g.wong ? ' <span class="chip pass">3/7</span>' : ""}</td>
-    <td class="small muted">${fmtDate(g.first_seen)}${g.early ? "" : ' <span class="chip pass" title="Loaded under ' + L.early_days + ' days before kickoff: not counted">late</span>'}</td></tr>`).join("");
+    <td class="small muted">${fmtDate(g.first_seen)}${g.early ? "" : ' <span class="chip pass" title="First saved under ' + L.early_days + ' days before kickoff: not counted">late</span>'}</td></tr>`).join("");
   return `
-    <h2>Opening-line tracking (started 2026 Week 14)</h2>
-    <div class="note">For each game the app saves DraftKings' opening line and the model's line from the <b>first time you load the week</b>
-      Only games first loaded ${L.early_days}+ days before kickoff count (a later model line already knows the week's QB and injury news
-      that moved the market), and only those where the model was ${L.min_edge}+ points from the opener. For Sunday games, load the week by Wednesday.
-      A 2025–26 test found the line moved toward the model 75% of the time and the model's side went 56.6% against the opener,
-      but on only ~130 games. Break-even: 52.4% against the spread, 73.9% per leg for a 2-team 6-point teaser at -120.
-      This is an experiment, not a safe bet.</div>
+    <h2>Early-week line tracking</h2>
+    <div class="note">For each game the app saves DraftKings' line and the model's line from the <b>first time the week is saved</b>
+      (the Tuesday 8 AM update). Only games saved ${L.early_days}+ days before kickoff count (a later model line already knows the week's QB and injury news
+      that moved the market), and only those where the model was ${L.min_edge}+ points from that line.
+      Against 2025's early-week lines the line moved toward the model in 19 of 28 such games (68%), but the model's side went
+      only 16-18 against the early line, so there is no proven edge. Break-even: 52.4% against the spread, 73.9% per leg for a 2-team
+      6-point teaser at -120. This is an experiment, not a safe bet. (Until December 2026 this compared against ESPN's "opening" line,
+      which for 2026 turned out to be a line posted weeks ahead; against those stale lines the model looked far better than it is.)</div>
     <div class="kpis">
       <div class="kpi"><div class="v">${rec(t.moved)}</div><div class="l">Line moved toward the model${recPct(t.moved)}</div></div>
-      <div class="kpi"><div class="v">${rec(t.ats_open)}</div><div class="l">Model side vs the opener${recPct(t.ats_open)}</div></div>
-      <div class="kpi"><div class="v">${rec(t.teaser_open)}</div><div class="l">6-pt teaser leg from the opener${recPct(t.teaser_open)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.ats_open)}</div><div class="l">Model side vs the early line${recPct(t.ats_open)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.teaser_open)}</div><div class="l">6-pt teaser leg from the early line${recPct(t.teaser_open)}</div></div>
       <div class="kpi"><div class="v">${rec(t.wong_teaser)}</div><div class="l">Teaser through 3 and 7, edge 1+${recPct(t.wong_teaser)}</div></div>
     </div>
     <p class="small muted">${t.tracked} games tracked, ${t.early} loaded early enough to count, ${t.final} finished, ${t.edge_games} counted with a ${L.min_edge}+ point gap. Lines are for the model's side.
-      "Moved" compares the opener with the line at your last load before kickoff.</p>
-    <table><thead><tr><th>Week</th><th>Game</th><th>Model side</th><th>Opened</th><th>Model</th><th class="num">Gap</th><th>Kickoff line</th><th>Move</th>
-      <th>vs opener</th><th>Teaser +6</th><th>First loaded</th></tr></thead>
+      "Moved" compares the early line with the line at the last update before kickoff.</p>
+    <table><thead><tr><th>Week</th><th>Game</th><th>Model side</th><th>Early line</th><th>Model</th><th class="num">Gap</th><th>Kickoff line</th><th>Move</th>
+      <th>vs early line</th><th>Teaser +6</th><th>First saved</th></tr></thead>
     <tbody>${games || "<tr><td colspan=11 class=muted>Nothing tracked yet. Load a week before kickoff to start.</td></tr>"}</tbody></table>`;
 }
 
