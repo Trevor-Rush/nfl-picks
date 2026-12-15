@@ -45,7 +45,7 @@ async function init() {
   if (STATIC) {
     $("#refreshBtn").classList.add("hidden");
     document.querySelector("footer").insertAdjacentHTML("afterbegin",
-      "Read-only shared copy, updated Tuesday, Thursday and Sunday mornings. ");
+      "Read-only shared copy, updated Tuesday and Thursday mornings, and on Sundays after inactives are posted for each kickoff window. ");
   }
   try {
     CAL = await api("/api/calendar");
@@ -472,6 +472,52 @@ function openerSection(L) {
     <tbody>${games || "<tr><td colspan=11 class=muted>Nothing tracked yet. Load a week before kickoff to start.</td></tr>"}</tbody></table>`;
 }
 
+const units = (u) => (u > 0 ? "+" : "") + u.toFixed(2);
+const betChip = (r) => r === "won" ? '<span class="chip win">won</span>' : r === "lost" ? '<span class="chip loss">lost</span>'
+  : r === "push" ? '<span class="chip push">push</span>' : '<span class="chip pass">pending</span>';
+const legMark = (r) => r === "W" ? "✓" : r === "L" ? "✗" : r === "P" ? "push" : "…";
+
+function predictionsSection(P) {
+  if (!P) return "";
+  const t = P.totals, wl = (x) => `${x.won}-${x.lost}${x.push ? "-" + x.push : ""}`;
+  const row = (w, b, label) => `<tr><td>${w.stype === 3 ? "P" : "Wk "}${w.week}</td><td>${label}</td><td>${esc(b.kind)}</td>
+    <td>${b.legs.map((l) => `${esc(l.bet)} <span class="muted">${legMark(l.result)}</span>`).join("<br>")}</td>
+    <td class="num">${b.price > 0 ? "+" : ""}${b.price}</td><td class="num">${Math.round(b.p * 100)}%</td>
+    <td>${betChip(b.result)}</td><td class="num">${b.result === "pending" ? "" : units(b.units)}</td></tr>`;
+  const rows = P.weeks.slice().reverse().map((w) => w.recommended.map((b, i) => row(w, b, "#" + (i + 1))).join("")
+    + (w.longshot ? row(w, w.longshot, "Long shot") : "")).join("");
+  return `
+    <h2>Predictions tab results</h2>
+    <div class="note">The recommended combos and long shot as posted before each week's first kickoff (the version people saw when
+      making picks), graded at the listed price, 1 unit each. A small sample swings a lot; this is a record, not proof of an edge.</div>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${wl(t.recommended)}</div><div class="l">Recommended combos · ${units(t.recommended.units)} units</div></div>
+      <div class="kpi"><div class="v">${wl(t.longshot)}</div><div class="l">Long shots · ${units(t.longshot.units)} units</div></div>
+    </div>
+    <table><thead><tr><th>Week</th><th></th><th>Type</th><th>Legs</th><th class="num">Price</th><th class="num">Chance</th><th>Result</th><th class="num">Units</th></tr></thead>
+    <tbody>${rows || "<tr><td colspan=8 class=muted>Nothing graded yet.</td></tr>"}</tbody></table>`;
+}
+
+function totalsSection(T) {
+  if (!T) return "";
+  const t = T.totals;
+  const rows = T.weeks.slice().reverse().map((w) => `<tr><td>${w.stype === 3 ? "Playoffs " : "Week "}${w.week}</td><td class="num">${w.games}</td>
+    <td>${rec(w.ou)}</td><td class="num">${w.miss_total.toFixed(1)}</td><td class="num">${w.miss_proj.toFixed(1)}</td><td>${rec(w.weather)}</td></tr>`).join("");
+  return `
+    <h2>Totals</h2>
+    <div class="note">The betting total at the last update before kickoff and the app's projection (the betting total lowered for wind and rain),
+      against the points scored. "Weather games" are those the projection put ${T.weather_gap}+ points under the betting total; the record
+      counts the under as a win. Tracked from Week 14.</div>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${rec(t.ou)}</div><div class="l">Overs - unders</div></div>
+      <div class="kpi"><div class="v">${t.games ? t.miss_total.toFixed(2) : "—"}</div><div class="l">Betting total off by (avg pts)</div></div>
+      <div class="kpi"><div class="v">${t.games ? t.miss_proj.toFixed(2) : "—"}</div><div class="l">App projection off by (avg pts)</div></div>
+      <div class="kpi"><div class="v">${rec(t.weather)}</div><div class="l">Weather games: under - over${recPct(t.weather)}</div></div>
+    </div>
+    <table><thead><tr><th>Week</th><th class="num">Games</th><th>Over - under</th><th class="num">Total off by</th><th class="num">Projection off by</th><th>Weather games</th></tr></thead>
+    <tbody>${rows || "<tr><td colspan=6 class=muted>Nothing graded yet.</td></tr>"}</tbody></table>`;
+}
+
 async function loadRecord() {
   const el = $("#tab-record");
   el.innerHTML = "<p class='muted'>Loading…</p>";
@@ -496,6 +542,10 @@ async function loadRecord() {
     </div>
     <table><thead><tr><th>Week</th><th>Straight up</th><th>ATS</th><th>Best bets</th><th>Confidence pts</th></tr></thead>
     <tbody>${weeks || "<tr><td colspan=5 class=muted>No graded picks yet. Picks are saved when you load or refresh a week before kickoff, and graded after the games end.</td></tr>"}</tbody></table>
+
+    ${predictionsSection(REC.predictions)}
+
+    ${totalsSection(REC.totals)}
 
     ${openerSection(REC.lines)}
 
