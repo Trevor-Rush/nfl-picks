@@ -12,10 +12,11 @@ async function api(path, body) {
     const q = new URLSearchParams(path.split("?")[1] || "");
     const file = path.startsWith("/api/calendar") ? "data/calendar.json"
       : path.startsWith("/api/week") ? `data/week-${q.get("stype")}-${q.get("week")}.json`
+      : path.startsWith("/api/review") ? `data/review-${q.get("stype")}-${q.get("week")}.json`
       : path.startsWith("/api/record") ? "data/record.json" : null;
     if (!file || body) throw new Error("Not available in the shared version.");
     const r = await fetch(file, { cache: "no-cache" });
-    if (!r.ok) throw new Error("This week hasn't been shared yet.");
+    if (!r.ok) throw new Error(path.startsWith("/api/review") ? "No finished games to review for this week yet." : "This week hasn't been shared yet.");
     return r.json();
   }
   const opt = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
@@ -69,7 +70,7 @@ async function init() {
 }
 
 // ---------- links: #week-14/predictions (regular season) or #playoffs-2/spreads ----------
-const TABS = ["picks", "spreads", "predictions", "confidence", "survivor", "record", "ratings"];
+const TABS = ["picks", "spreads", "predictions", "confidence", "survivor", "review", "record", "ratings"];
 // one game: #week-14/picks/401772938 opens the Picks tab and scrolls to that game's card
 let PENDING_GAME = null;
 if (location.hash.match(/\/\d+$/)) history.scrollRestoration = "manual";   // don't let the browser undo the jump
@@ -102,6 +103,7 @@ function showTab(name, fromHash) {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + name));
   if (name === "record" && CAL) loadRecord();
+  if (name === "review" && CAL) loadReview();
   if (!fromHash && CAL) setHash(false);
 }
 
@@ -116,6 +118,7 @@ async function loadWeek(refresh, fromHash) {
                    : await api(`/api/week?season=${w.season}&stype=${w.stype}&week=${w.week}`);
     status("");
     renderAll();
+    if (currentTab() === "review") loadReview();
     if (PENDING_GAME) {        // opened from a game link: jump once the cards (and their logos) have laid out
       const id = PENDING_GAME; PENDING_GAME = null;
       requestAnimationFrame(() => scrollToGame(id, true));
@@ -572,6 +575,85 @@ function tierChip(g) {
 }
 
 const fmtDate = (s) => s ? new Date(s).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+
+// ---------- Review tab: how each kind of suggestion did in the selected week ----------
+const wlChip = (r) => r === "W" ? '<span class="chip win">✓</span>' : r === "L" ? '<span class="chip loss">✗</span>'
+  : r === "P" ? '<span class="chip push">push</span>' : "";
+const wlPct = (a) => a && a[0] + a[1] ? `${Math.round(100 * a[0] / (a[0] + a[1]))}%` : "—";
+
+async function loadReview() {
+  const el = $("#tab-review"), w = selWeek();
+  el.innerHTML = "<p class='muted'>Loading…</p>";
+  let R;
+  try { R = await api(`/api/review?season=${w.season}&stype=${w.stype}&week=${w.week}`); }
+  catch (e) { el.innerHTML = `<p class='muted'>${esc(e.message)}</p>`; return; }
+  if (!R || !R.final) { el.innerHTML = "<p class='muted'>No finished games to review for this week yet.</p>"; return; }
+  const name = R.stype === 3 ? `Playoff round ${R.week}` : `Week ${R.week}`;
+  const row = (k) => R.rows.find((r) => r.label === k);
+  const su = row("All picks"), fav = row("Market favorite (benchmark)");
+  const flag = [row("Strong sides"), row("Lean sides")].filter(Boolean).reduce((a, r) => a.map((v, i) => v + r.rec[i]), [0, 0, 0]);
+  const conf = row("Confidence points"), combos = row("Recommended combos");
+
+  let group = "";
+  const summary = R.rows.map((r) => {
+    const head = r.group !== group ? `<tr class="grouprow"><td colspan=5>${esc(r.group)}</td></tr>` : "";
+    group = r.group;
+    const n = r.rec[0] + r.rec[1] + r.rec[2];
+    return head + `<tr><td>${esc(r.label)}</td><td>${r.value ? esc(r.value) : n ? rec(r.rec) : "—"}</td><td class="num">${r.value || r.no_pct ? "" : wlPct(r.rec)}</td>
+      <td class="num">${r.units == null ? "" : units(r.units)}</td><td class="small muted">${esc(r.note)}</td></tr>`;
+  }).join("");
+
+  const L = R.lines;
+  const games = R.games.filter((g) => g.final).map((g) => `<tr>
+    <td>${g.away} @ ${g.home}</td><td class="small">${esc(g.score)}</td>
+    <td><b>${g.pick}</b> ${pct(g.prob)}${g.conf ? ` <span class="muted small">(${g.conf} pts)</span>` : ""} ${wlChip(g.su)}</td>
+    <td>${esc(g.market_line || "—")}</td><td>${esc(g.model_line || "—")}</td>
+    <td>${g.ats_side ? `${g.ats_side} ${tierChip({ id: g.id, ats: { tier: g.ats_tier } })}${g.best ? ' <span class="chip best">top edge</span>' : ""} ${wlChip(g.ats)}` : "—"}</td>
+    <td>${g.disagree ? (g.disagree === "W" ? "model side" : g.disagree === "L" ? "market side" : "on the line") : ""}</td>
+    <td class="small">${g.total ? `${g.total}${g.proj != null && g.proj !== g.total ? ` <span class="muted">(proj ${g.proj})</span>` : ""} · ${g.points} ${g.ou}` : "—"}</td></tr>`).join("");
+
+  const betRow = (b, label) => `<tr><td>${label}</td><td>${esc(b.kind)}</td>
+    <td>${b.legs.map((l) => `${esc(l.bet)} <span class="muted">${legMark(l.result)}</span>`).join("<br>")}</td>
+    <td class="num">${b.price > 0 ? "+" : ""}${b.price}</td><td class="num">${Math.round(b.p * 100)}%</td>
+    <td>${betChip(b.result)}</td><td class="num">${b.result === "pending" ? "" : units(b.units)}</td></tr>`;
+  const betTable = (rows) => `<table><thead><tr><th></th><th>Type</th><th>Bet</th><th class="num">Price</th><th class="num">Chance</th><th>Result</th><th class="num">Units</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const P = R.predictions;
+  const predHtml = P ? `
+    <h2>Predictions tab as posted ${esc(fmtDate(P.posted))}</h2>
+    <p class="small muted">The last version before the week's first kickoff. 1 unit per bet at the listed price.</p>
+    ${betTable(P.recommended.map((b, i) => betRow(b, "Recommended #" + (i + 1))).join("") + (P.longshot ? betRow(P.longshot, "Long shot") : "")
+      + P.likely.map((b, i) => betRow(b, "Most likely #" + (i + 1))).join("") + P.value.map((b, i) => betRow(b, "Best value #" + (i + 1))).join(""))}
+    ${R.later.length ? `<details class="later"><summary>Later versions (updated after the first kickoff, for the games still to play): ${R.later.length}</summary>
+      ${R.later.map((v) => `<h3>${esc(fmtDate(v.posted))}</h3>${betTable(v.recommended.map((b, i) => betRow(b, "Recommended #" + (i + 1))).join("")
+        + (v.longshot ? betRow(v.longshot, "Long shot") : ""))}`).join("")}</details>` : ""}`
+    : `<p class="small muted">No Predictions tab version was saved before this week's first kickoff (saving started in 2026 Week 14).</p>`;
+
+  el.innerHTML = `
+    <h2>${name} review</h2>
+    ${R.retro ? `<div class="status stale">This week was built after the fact (no picks were saved before kickoff), so these grades are
+      a look back, not a record. They are not counted on the Record tab.</div>` : ""}
+    <p class="small muted">${R.final} of ${R.graded} games final. Grades what was shown before kickoff: the picks at the last update
+      before each game${R.graded < R.games_total ? ` (${R.games_total - R.graded} game${R.games_total - R.graded > 1 ? "s" : ""} first loaded after kickoff, not graded)` : ""}.
+      One week is a small sample; nothing here is a safe bet.</p>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${rec(su.rec)}</div><div class="l">Straight up · market favorite ${rec(fav.rec)}</div></div>
+      ${conf ? `<div class="kpi"><div class="v">${esc(conf.value)}</div><div class="l">Confidence points</div></div>` : ""}
+      <div class="kpi"><div class="v">${rec(flag)}</div><div class="l">Flagged spreads (strong + lean)${recPct(flag)}</div></div>
+      ${combos ? `<div class="kpi"><div class="v">${rec(combos.rec)}</div><div class="l">Recommended combos · ${units(combos.units)} units</div></div>` : ""}
+      ${L ? `<div class="kpi"><div class="v">${L.model.toFixed(1)} / ${L.market.toFixed(1)}</div><div class="l">Avg pts off: model / market</div></div>` : ""}
+    </div>
+    <h2>How each kind of suggestion did</h2>
+    <table class="review"><thead><tr><th>Suggestion</th><th>Record</th><th class="num">Win %</th><th class="num">Units</th><th>Notes</th></tr></thead>
+      <tbody>${summary}</tbody></table>
+    ${L ? `<p class="small muted">Lines vs the final margins (${L.games} games): the market was off by ${L.market.toFixed(2)} points on average,
+      the model alone by ${L.model.toFixed(2)} and the app's final line (90% market) by ${L.app.toFixed(2)}. The model was closer than the market in
+      ${L.model_closer} of ${L.games}.</p>` : ""}
+    ${predHtml}
+    <h2>Game by game</h2>
+    <table><thead><tr><th>Game</th><th>Final</th><th>Pick</th><th>Market</th><th>Model</th><th>Spread side</th><th>Model ${R.gap}+ from market</th><th>Total</th></tr></thead>
+      <tbody>${games}</tbody></table>`;
+  mobilize(el);
+}
 
 async function openNews(id) {
   const g = DATA.games.find((x) => x.id === id);
