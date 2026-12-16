@@ -225,6 +225,7 @@ function renderPicks() {
       <div class="lines"><span>Market: <b>${esc(g.market_line || "—")}</b></span><span>Model: <b>${esc(g.model_line)}</b></span>
         <span>Proj: ${g.away} ${g.proj_away} – ${g.proj_home} ${g.home}</span></div>
       <div class="lines">${atsHtml}</div>
+      ${specialHtml(g)}
       <div class="verdict">${esc(g.verdict)}</div>
       ${chg}
       <details class="fold why" ${PHONE.matches ? "" : "open"}><summary>Why this pick</summary>
@@ -597,6 +598,20 @@ function driverText(ats) {
   if (!ats || !ats.driver || !["strong", "lean"].includes(ats.tier)) return "";
   const k = ats.driver === "ratings" ? (ats.key_numbers && ats.key_numbers.length ? ", crosses " + ats.key_numbers.join(", ") : ", no key number") : "";
   return `<span class="small muted">gap from ${DRIVER[ats.driver]}${k}</span>`;
+}
+
+// special teams: a spread tiebreaker shown on the card, not part of the model (nflpicks/special.py)
+function specialHtml(g) {
+  const s = g.special;
+  if (!s) return "";
+  const tip = `Special-teams expected points per game (punts, kickoffs, field goals, extra points; own minus opponents'): `
+    + `${g.away} ${s.away >= 0 ? "+" : ""}${s.away.toFixed(1)}, ${g.home} ${s.home >= 0 ? "+" : ""}${s.home.toFixed(1)}. `
+    + `In 2010-26 the side with much better special teams (the biggest 20% of gaps) covered 54% against the closing line; `
+    + `smaller gaps were a coin flip. A tiebreaker, not part of the model.`;
+  if (!s.favors) return `<div class="lines small muted" title="${esc(tip)}">Special teams: about even (tiebreaker)</div>`;
+  const agree = s.agrees === true ? ", agrees with the spread side" : s.agrees === false ? ", against the spread side" : "";
+  return `<div class="lines small${s.big ? "" : " muted"}" title="${esc(tip)}">Special teams: ${s.big ? "<b>clear edge</b>" : "slight edge"} `
+    + `<b>${esc(s.favors)}</b> (${s.gap.toFixed(1)} pts/game${agree}) · tiebreaker</div>`;
 }
 
 function tierChip(g) {
