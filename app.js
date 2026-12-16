@@ -211,7 +211,7 @@ function renderPicks() {
       ? `<div class="score">${g.away} ${g.away_score} – ${g.home_score} ${g.home}</div><div>${esc(g.status_detail)}</div>`
       : g.state === "in" ? `${kickoff(g)}<div>In progress</div>` : "";
     const ats = g.ats;
-    const atsHtml = ats ? `<span>Spread: <b>${esc(ats.line)}</b> ${tierChip(g)}${ats.best_bet ? ' <span class="chip best">top edge</span>' : ""}</span>` : "<span class='muted'>No line posted</span>";
+    const atsHtml = ats ? `<span>Spread: <b>${esc(ats.line)}</b> ${tierChip(g)}${ats.best_bet ? ' <span class="chip best">top edge</span>' : ""} ${driverText(ats)}</span>` : "<span class='muted'>No line posted</span>";
     const inj = g.injuries || {};
     const injList = (t) => (inj[t]?.all || []).map((p) => `<li>${esc(p.pos)} ${esc(p.name)} — ${esc(p.status)}${p.detail ? " (" + esc(p.detail) + ")" : ""}</li>`).join("") || "<li class='muted'>none listed</li>";
     const note = notes[g.id] || notes[`${g.away}@${g.home}`];
@@ -312,6 +312,7 @@ function renderSpreads() {
     <td class="num">${g.ats.edge.toFixed(1)}</td><td><b>${esc(g.ats.line)}</b></td>
     <td>${tierChip(g)}${g.ats.best_bet ? ' <span class="chip best">top edge</span>' : ""}</td>
     <td class="num">${pct(g.ats.cover_prob)}</td><td>${g.ats.key_numbers.length ? "crosses " + g.ats.key_numbers.join(", ") : ""}</td>
+    <td>${g.ats.driver && ["strong", "lean"].includes(g.ats.tier) ? DRIVER[g.ats.driver] : ""}</td>
     <td>${g.state === "post" ? atsResult(g) : ""}</td></tr>`).join("");
   $("#tab-spreads").innerHTML = `
     <div class="note"><b>How to read this.</b> "Edge" is how far the model's line is from the DraftKings line. Bigger gaps are the model's
@@ -320,8 +321,14 @@ function renderSpreads() {
       check the Record tab, which tracks how these flags do from here on. Gaps of 7+ points are marked "check news": that usually means the market knows something
       the model doesn't (a benched or injured QB, late news). "Top edge" marks the three biggest "strong" gaps.
       Cover % uses the market-weighted projection, so it is deliberately conservative.</div>
-    <table><thead><tr><th>Game</th><th title="DraftKings' line when the app first saved this week">Early</th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Result</th></tr></thead>
-    <tbody>${tr || "<tr><td colspan=10 class=muted>No lines posted yet.</td></tr>"}</tbody></table>
+    <div class="note"><b>Why the model disagrees matters.</b> "Gap from" says what makes the model's line differ from the market's.
+      In the backtest (strong + lean flags against the closing line), gaps from a <b>QB change</b> covered 94-78 (55%) in 2019–24
+      and 30-21 (59%) in 2025–26. Gaps from <b>team ratings that cross a key number (3, 7, 10, 14)</b> went 222-177 (56%) and 53-54 (50%), and gaps from
+      <b>team ratings that cross no key number</b> went 123-119 (51%) and 26-39 (40%). None of these is proven: the QB edge could
+      still be luck (about 1.5 standard errors), and a QB gap only counts once the starter is confirmed — if the app guessed the
+      wrong starter, the market is right. The Record tab tracks each kind from here on.</div>
+    <table><thead><tr><th>Game</th><th title="DraftKings' line when the app first saved this week">Early</th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Gap from</th><th>Result</th></tr></thead>
+    <tbody>${tr || "<tr><td colspan=11 class=muted>No lines posted yet.</td></tr>"}</tbody></table>
     <div class="note">"Early" is DraftKings' line when the app first saved this week (normally Tuesday morning), the kind of line a
       pool that locks early would use. The model against it is tracked on the Record tab (a 2025 test suggested the line usually
       moves toward the model; not yet proven).</div>`;
@@ -546,6 +553,8 @@ async function loadRecord() {
     <table><thead><tr><th>Week</th><th>Straight up</th><th>ATS</th><th>Best bets</th><th>Confidence pts</th></tr></thead>
     <tbody>${weeks || "<tr><td colspan=5 class=muted>No graded picks yet. Picks are saved when you load or refresh a week before kickoff, and graded after the games end.</td></tr>"}</tbody></table>
 
+    ${driverSection(t.by_driver)}
+
     ${predictionsSection(REC.predictions)}
 
     ${totalsSection(REC.totals)}
@@ -567,6 +576,29 @@ async function loadRecord() {
 }
 
 // ---------- news panel ----------
+// Record tab: strong + lean spread flags by what drives the gap, this season vs the backtest
+const DRIVER_ROWS = [
+  ["qb", "Gap from a QB change", "94-78 (55%)", "30-21 (59%)"],
+  ["injuries", "Gap from injuries", "3-2", "1-1"],
+  ["ratings_key", "Gap from team ratings, crosses a key number", "222-177 (56%)", "53-54 (50%)"],
+  ["ratings_nokey", "Gap from team ratings, no key number", "123-119 (51%)", "26-39 (40%)"]];
+function driverSection(d) {
+  d = d || {};
+  const tr = DRIVER_ROWS.map(([k, label, a, b]) => `<tr><td>${label}</td><td>${d[k] ? rec(d[k]) + recPct(d[k]) : "—"}</td><td>${a}</td><td>${b}</td></tr>`).join("");
+  return `<h2>Spread flags by why the model disagrees</h2>
+    <p class="small muted">Strong and lean spread flags, split by what makes the model's line differ from the market's
+      (see the Spreads tab). Break-even is 52.4% at standard odds.</p>
+    <table><thead><tr><th>Kind</th><th>This season</th><th>Backtest 2019–24</th><th>Backtest 2025–26</th></tr></thead><tbody>${tr}</tbody></table>`;
+}
+
+// what makes the model differ from the market on a spread (analysis.gap_driver); "ratings" splits on key numbers
+const DRIVER = { qb: "QB change", injuries: "injuries", ratings: "team ratings" };
+function driverText(ats) {
+  if (!ats || !ats.driver || !["strong", "lean"].includes(ats.tier)) return "";
+  const k = ats.driver === "ratings" ? (ats.key_numbers && ats.key_numbers.length ? ", crosses " + ats.key_numbers.join(", ") : ", no key number") : "";
+  return `<span class="small muted">gap from ${DRIVER[ats.driver]}${k}</span>`;
+}
+
 function tierChip(g) {
   const t = g.ats.tier;
   if (t === "check" && STATIC) return `<span class="chip check">check news</span>`;
