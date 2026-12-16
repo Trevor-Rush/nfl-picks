@@ -137,7 +137,7 @@ function renderAll() {
 
 // ---------- phone layout ----------
 // Phones (style.css, max-width 640px) show each table row as a card, labeling each value with its column
-// header, and fold long explanation notes behind "How to read this". Computers see the normal layout.
+// header. Long explanation notes fold behind a one-line summary on every screen.
 const PHONE = window.matchMedia("(max-width: 640px)");
 function mobilize(root = document) {
   root.querySelectorAll("table:not(.compact)").forEach((t) => {   // .compact tables are narrow enough to stay tables
@@ -147,17 +147,19 @@ function mobilize(root = document) {
       if (heads[i] && !td.hasAttribute("data-label")) td.setAttribute("data-label", heads[i]);
     }));
   });
+  // long explanation notes fold behind a one-line summary on every screen: the note's bold lead-in (or
+  // "How to read this") plus its data-summary, if it has one
   root.querySelectorAll(".note").forEach((n) => {
-    if (n.closest("details") || n.textContent.length < 220) return;
+    if (n.closest("details") || n.classList.contains("keep") || n.textContent.length < 220) return;
+    const lead = n.firstElementChild && n.firstElementChild.tagName === "B" && n.textContent.trim().startsWith(n.firstElementChild.textContent.trim())
+      ? n.firstElementChild.textContent.replace(/[.:]\s*$/, "") : "How to read this";
     const d = document.createElement("details");
     d.className = "fold";
-    d.open = !PHONE.matches;
-    d.innerHTML = "<summary>How to read this</summary>";
+    d.innerHTML = `<summary><b>${esc(lead)}</b>${n.dataset.summary ? ` <span class="sum">— ${esc(n.dataset.summary)}</span>` : ""}</summary>`;
     n.replaceWith(d);
     d.appendChild(n);
   });
 }
-PHONE.addEventListener("change", () => document.querySelectorAll("details.fold").forEach((d) => d.open = !PHONE.matches));
 
 function kickoff(g) {
   const d = new Date(g.date);
@@ -200,9 +202,81 @@ function teamHtml(abbr, logo, rec) {
   return `<span class="team">${logo ? `<img src="${esc(logo)}" alt="">` : ""}${esc(abbr)} <span class="rec">${esc(rec)}</span></span>`;
 }
 
+// ---------- filters and sorting (Picks and Spreads tabs) ----------
+const isFlag = (g) => g.ats && ["strong", "lean"].includes(g.ats.tier);
+const FILTERS = {
+  picks: [["all", "All games", () => true], ["flags", "Spread flags", isFlag],
+          ["qb", "QB-change gaps", (g) => isFlag(g) && g.ats.driver === "qb"],
+          ["st", "Special-teams edge", (g) => g.special && g.special.big],
+          ["changed", "Changed", (g) => g.state === "pre" && g.changes && g.changes.length]],
+  spreads: [["all", "All games", () => true], ["flags", "Strong + lean", isFlag],
+            ["qb", "QB-change gaps", (g) => isFlag(g) && g.ats.driver === "qb"],
+            ["key", "Crosses a key number", (g) => isFlag(g) && g.ats.key_numbers.length],
+            ["st", "Special teams agree", (g) => g.ats && g.special && g.special.agrees === true]],
+};
+const SORTS = {
+  picks: [["kickoff", "Kickoff"], ["prob", "Win %"], ["edge", "Spread edge"]],
+  spreads: [["tier", "Tier"], ["edge", "Edge"], ["kickoff", "Kickoff"]],
+};
+const VIEW = { picks: { f: "all", s: "kickoff" }, spreads: { f: "all", s: "tier" } };
+const TIER_ORDER = { strong: 0, lean: 1, pass: 2, check: 3 };
+const probOf = (g) => (g.state !== "pre" && g.saved ? g.saved.pick_prob : g.pick_prob);
+function viewGames(tab, games) {
+  const v = VIEW[tab], f = FILTERS[tab].find((x) => x[0] === v.f) || FILTERS[tab][0];
+  const by = {
+    kickoff: (a, b) => new Date(a.date) - new Date(b.date),
+    prob: (a, b) => probOf(b) - probOf(a),
+    edge: (a, b) => (b.ats ? b.ats.edge : -1) - (a.ats ? a.ats.edge : -1),
+    tier: (a, b) => (TIER_ORDER[a.ats.tier] - TIER_ORDER[b.ats.tier]) || (b.ats.edge - a.ats.edge),
+  }[v.s];
+  return games.filter(f[2]).sort(by);
+}
+function toolbar(tab, games) {
+  const v = VIEW[tab];
+  const btns = FILTERS[tab].map(([k, label, fn]) => {
+    const n = games.filter(fn).length;
+    return `<button class="fbtn${v.f === k ? " active" : ""}" data-view="${tab}" data-f="${k}"${n || k === "all" ? "" : " disabled"}>${label} <span class="n">${n}</span></button>`;
+  }).join("");
+  const sel = SORTS[tab].map(([k, label]) => `<option value="${k}"${v.s === k ? " selected" : ""}>${label}</option>`).join("");
+  return `<div class="toolbar"><div class="fbtns">${btns}</div>
+    <label class="sortlab">Sort <select class="sortsel" data-view="${tab}">${sel}</select></label></div>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".fbtn");
+  if (!b || b.disabled) return;
+  VIEW[b.dataset.view].f = b.dataset.f;
+  b.dataset.view === "picks" ? renderPicks() : renderSpreads();
+  mobilize($("#tab-" + b.dataset.view));
+});
+document.addEventListener("change", (e) => {
+  const s = e.target.closest(".sortsel");
+  if (!s) return;
+  VIEW[s.dataset.view].s = s.value;
+  s.dataset.view === "picks" ? renderPicks() : renderSpreads();
+  mobilize($("#tab-" + s.dataset.view));
+});
+
+// ---------- tap-to-read explanations (work on phones, where hover tooltips don't) ----------
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tip]");
+  const old = $("#tipbox");
+  if (old) { const same = old.dataset.for === t?.dataset.tipId; old.remove(); if (same) return; }
+  if (!t) return;
+  t.dataset.tipId = t.dataset.tipId || String(Math.random());
+  const box = document.createElement("div");
+  box.id = "tipbox"; box.className = "tipbox"; box.dataset.for = t.dataset.tipId;
+  box.textContent = t.dataset.tip;
+  document.body.appendChild(box);
+  const r = t.getBoundingClientRect(), w = Math.min(320, window.innerWidth - 16);
+  box.style.width = w + "px";
+  box.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + window.scrollX + "px";
+  box.style.top = r.bottom + window.scrollY + 6 + "px";
+});
+
 function renderPicks() {
   const notes = DATA.notes || {};
-  const cards = DATA.games.map((g) => {
+  const shown = viewGames("picks", DATA.games);
+  const cards = shown.map((g) => {
     const live = g.state !== "pre";
     const pick = live && g.saved ? g.saved.pick : g.pick;
     const prob = live && g.saved ? g.saved.pick_prob : g.pick_prob;
@@ -211,12 +285,16 @@ function renderPicks() {
       ? `<div class="score">${g.away} ${g.away_score} – ${g.home_score} ${g.home}</div><div>${esc(g.status_detail)}</div>`
       : g.state === "in" ? `${kickoff(g)}<div>In progress</div>` : "";
     const ats = g.ats;
-    const atsHtml = ats ? `<span>Spread: <b>${esc(ats.line)}</b> ${tierChip(g)}${ats.best_bet ? ' <span class="chip best">top edge</span>' : ""} ${driverText(ats)}</span>` : "<span class='muted'>No line posted</span>";
+    // one row of signals: spread side and tier, why the model disagrees, special teams
+    const signals = ats
+      ? `<span class="sig-line">Spread <b>${esc(ats.line)}</b></span> ${tierChip(g)}${ats.best_bet ? ` <span class="chip best" data-tip="${esc(TIPS.best)}">top edge</span>` : ""} ${driverChip(ats)} ${stChip(g)}`
+      : `<span class="muted">No line posted</span> ${stChip(g)}`;
     const inj = g.injuries || {};
     const injList = (t) => (inj[t]?.all || []).map((p) => `<li>${esc(p.pos)} ${esc(p.name)} — ${esc(p.status)}${p.detail ? " (" + esc(p.detail) + ")" : ""}</li>`).join("") || "<li class='muted'>none listed</li>";
     const note = notes[g.id] || notes[`${g.away}@${g.home}`];
     const chg = g.state === "pre" && g.changes && g.changes.length && g.prev
-      ? `<div class="changes"><b>Changed since ${esc(shortTime(g.prev.at))}:</b><ul>${g.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>` : "";
+      ? `<details class="changes"><summary><span class="chg">Δ</span> Changed since ${esc(shortTime(g.prev.at))} (${g.changes.length})</summary>
+          <ul>${g.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details>` : "";
     return `<div class="card game" id="game-${g.id}" style="--away:${teamColor(g.away)};--home:${teamColor(g.home)}">
       <div class="game-head">${teamHtml(g.away, g.away_logo, g.away_record)}<span class="at">@</span>${teamHtml(g.home, g.home_logo, g.home_record)}
         <div class="kick">${score || kickoff(g)}${g.neutral ? "<div>Neutral site</div>" : ""}</div></div>
@@ -224,28 +302,30 @@ function renderPicks() {
         <div class="bar"><div style="width:${Math.round(prob * 100)}%"></div></div><span class="pct">${pct(prob)}</span> ${gameResult(g)}</div>
       <div class="lines"><span>Market: <b>${esc(g.market_line || "—")}</b></span><span>Model: <b>${esc(g.model_line)}</b></span>
         <span>Proj: ${g.away} ${g.proj_away} – ${g.proj_home} ${g.home}</span></div>
-      <div class="lines">${atsHtml}</div>
-      ${specialHtml(g)}
+      <div class="signals">${signals}</div>
       <div class="verdict">${esc(g.verdict)}</div>
+      ${note ? `<div class="claude"><b>Claude's review:</b> ${esc(note)}</div>` : ""}
       ${chg}
-      <details class="fold why" ${PHONE.matches ? "" : "open"}><summary>Why this pick</summary>
+      <details class="why"><summary>Why this pick</summary>
         ${g.weather && g.weather.label ? `<div class="wx">Weather: ${esc(g.weather.label)}</div>` : ""}
         <ul class="writeup">${g.writeup.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></details>
-      ${note ? `<div class="claude"><b>Claude's review:</b> ${esc(note)}</div>` : ""}
-      ${STATIC ? "" : `<button class="newsbtn" data-news="${g.id}">News &amp; player notes ▸</button>`}
       <details><summary>Injury report</summary>
         <div class="two"><div><b>${g.away}</b> (−${inj[g.away]?.pts ?? 0} pts)<ul class="inj">${injList(g.away)}</ul></div>
         <div><b>${g.home}</b> (−${inj[g.home]?.pts ?? 0} pts)<ul class="inj">${injList(g.home)}</ul></div></div>
       </details>
+      ${STATIC ? "" : `<button class="newsbtn" data-news="${g.id}">News &amp; player notes ▸</button>`}
     </div>`;
   });
-  const retro = DATA.retro ? `<div class="note">These picks were made after the fact with the same method, using only games played
+  const retro = DATA.retro ? `<div class="note keep">These picks were made after the fact with the same method, using only games played
     before this week (but knowing who actually started at QB). They weren't saved before kickoff, so they aren't in the
     Record tab's season record.</div>` : "";
-  $("#tab-picks").innerHTML = `${retro}${glance()}<div class="grid">${cards.join("")}</div>`;
+  $("#tab-picks").innerHTML = `${retro}${glance()}${toolbar("picks", DATA.games)}
+    <div class="grid">${cards.join("") || "<p class='muted'>No games match this filter.</p>"}</div>`;
   document.querySelectorAll("#tab-picks .glance-item").forEach((a) => a.onclick = (e) => {
     e.preventDefault();      // scroll to the card without changing the link in the address bar
-    scrollToGame(a.dataset.card.slice(5));
+    const id = a.dataset.card.slice(5);
+    if (!document.getElementById("game-" + id)) { VIEW.picks.f = "all"; renderPicks(); }   // hidden by a filter
+    scrollToGame(id);
   });
 }
 document.addEventListener("click", (e) => {          // buttons inside re-rendered tabs
@@ -305,31 +385,32 @@ function glance() {
 }
 
 function renderSpreads() {
-  // most trustworthy spread plays first: strong, then lean, then no edge; "check news" last (gap too big to trust)
-  const order = { strong: 0, lean: 1, pass: 2, check: 3 };
-  const rows = DATA.games.filter((g) => g.ats).sort((a, b) => (order[a.ats.tier] - order[b.ats.tier]) || (b.ats.edge - a.ats.edge));
+  // default order: most trustworthy first (strong, lean, no edge; "check news" last, the gap is too big to trust)
+  const lined = DATA.games.filter((g) => g.ats);
+  const rows = viewGames("spreads", lined);
   const tr = rows.map((g) => `<tr>
     <td>${g.away} @ ${g.home}</td><td>${esc(g.opener ? g.opener.line : "—")}</td><td>${esc(g.market_line)}</td><td>${esc(g.model_line)}</td>
     <td class="num">${g.ats.edge.toFixed(1)}</td><td><b>${esc(g.ats.line)}</b></td>
-    <td>${tierChip(g)}${g.ats.best_bet ? ' <span class="chip best">top edge</span>' : ""}</td>
+    <td>${tierChip(g)}${g.ats.best_bet ? ` <span class="chip best" data-tip="${esc(TIPS.best)}">top edge</span>` : ""}</td>
     <td class="num">${pct(g.ats.cover_prob)}</td><td>${g.ats.key_numbers.length ? "crosses " + g.ats.key_numbers.join(", ") : ""}</td>
-    <td>${g.ats.driver && ["strong", "lean"].includes(g.ats.tier) ? DRIVER[g.ats.driver] : ""}</td>
+    <td>${driverChip(g.ats)}</td><td>${stChip(g)}</td>
     <td>${g.state === "post" ? atsResult(g) : ""}</td></tr>`).join("");
   $("#tab-spreads").innerHTML = `
-    <div class="note"><b>How to read this.</b> "Edge" is how far the model's line is from the DraftKings line. Bigger gaps are the model's
+    <div class="note" data-summary="no spread is safe: strong flags have covered about 54%, and 52.4% breaks even"><b>How to read this.</b> "Edge" is how far the model's line is from the DraftKings line. Bigger gaps are the model's
       strongest disagreements, but <b>no spread is truly safe</b>. In the 2019–2026 backtest (2,065 games), "strong" gaps covered
       290-249 (54%) and "lean" gaps 260-250 (51%), close to a coin flip (2025 went 43%); you need 52.4% to profit at standard odds. Treat "strong" as "worth a closer look" — and
       check the Record tab, which tracks how these flags do from here on. Gaps of 7+ points are marked "check news": that usually means the market knows something
       the model doesn't (a benched or injured QB, late news). "Top edge" marks the three biggest "strong" gaps.
       Cover % uses the market-weighted projection, so it is deliberately conservative.</div>
-    <div class="note"><b>Why the model disagrees matters.</b> "Gap from" says what makes the model's line differ from the market's.
+    <div class="note" data-summary="QB-change gaps have done best, team-ratings gaps with no key number worst"><b>Why the model disagrees matters.</b> "Gap from" says what makes the model's line differ from the market's.
       In the backtest (strong + lean flags against the closing line), gaps from a <b>QB change</b> covered 94-78 (55%) in 2019–24
       and 30-21 (59%) in 2025–26. Gaps from <b>team ratings that cross a key number (3, 7, 10, 14)</b> went 222-177 (56%) and 53-54 (50%), and gaps from
       <b>team ratings that cross no key number</b> went 123-119 (51%) and 26-39 (40%). None of these is proven: the QB edge could
       still be luck (about 1.5 standard errors), and a QB gap only counts once the starter is confirmed — if the app guessed the
       wrong starter, the market is right. The Record tab tracks each kind from here on.</div>
-    <table><thead><tr><th>Game</th><th title="DraftKings' line when the app first saved this week">Early</th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Gap from</th><th>Result</th></tr></thead>
-    <tbody>${tr || "<tr><td colspan=11 class=muted>No lines posted yet.</td></tr>"}</tbody></table>
+    ${lined.length ? toolbar("spreads", lined) : ""}
+    <table><thead><tr><th>Game</th><th><span class="tiphead" data-tip="DraftKings' line when the app first saved this week (normally Tuesday morning).">Early</span></th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Gap from</th><th>Special teams</th><th>Result</th></tr></thead>
+    <tbody>${tr || `<tr><td colspan=12 class=muted>${lined.length ? "No games match this filter." : "No lines posted yet."}</td></tr>`}</tbody></table>
     <div class="note">"Early" is DraftKings' line when the app first saved this week (normally Tuesday morning), the kind of line a
       pool that locks early would use. The model against it is tracked on the Record tab (a 2025 test suggested the line usually
       moves toward the model; not yet proven).</div>`;
@@ -460,7 +541,7 @@ function openerSection(L) {
     <td>${spr(g.close_line)}</td><td>${g.moved == null ? "—" : g.moved === 0 ? "no move" : (g.moved > 0 ? "toward " : "away ") + Math.abs(g.moved).toFixed(1)}</td>
     <td>${g.final ? resultChip(g.ats_open === 2 ? null : g.ats_open === 0) : ""}</td>
     <td>${g.final ? resultChip(g.teaser_open === 2 ? null : g.teaser_open === 0) : ""}${g.wong ? ' <span class="chip pass">3/7</span>' : ""}</td>
-    <td class="small muted">${fmtDate(g.first_seen)}${g.early ? "" : ' <span class="chip pass" title="First saved under ' + L.early_days + ' days before kickoff: not counted">late</span>'}</td></tr>`).join("");
+    <td class="small muted">${fmtDate(g.first_seen)}${g.early ? "" : ' <span class="chip pass" data-tip="First saved under ' + L.early_days + ' days before kickoff: not counted">late</span>'}</td></tr>`).join("");
   return `
     <h2>Early-week line tracking</h2>
     <div class="note">For each game the app saves DraftKings' line and the model's line from the <b>first time the week is saved</b>
@@ -594,31 +675,45 @@ function driverSection(d) {
 
 // what makes the model differ from the market on a spread (analysis.gap_driver); "ratings" splits on key numbers
 const DRIVER = { qb: "QB change", injuries: "injuries", ratings: "team ratings" };
-function driverText(ats) {
+// explanations shown when a label is tapped
+const TIPS = {
+  strong: "Strong: the model's line is 3.5+ points from the market's (half a point extra when the gap crosses 3, 7, 10 or 14). "
+    + "In the backtest strong flags covered about 54%; 52.4% breaks even at standard odds. Worth a closer look, never safe.",
+  lean: "Lean: the model's line is 2-3.5 points from the market's. In the backtest lean flags covered about 51%, close to a coin flip.",
+  pass: "No edge: the model and the market are less than 2 points apart. Not really a pick.",
+  check: "Check news: a gap of 7+ points usually means the market knows something the model can't see, such as a benched or injured QB.",
+  best: "Top edge: one of the week's three biggest strong gaps.",
+  qb: "Gap from a QB change: a starting-QB change accounts for half or more of the model's disagreement with the market. Backtest: "
+    + "covered 94-78 (55%) in 2019-24 and 30-21 (59%) in 2025-26. Only counts once the starter is confirmed.",
+  injuries: "Gap from injuries: other injuries account for half or more of the model's disagreement with the market (rare: 4-3 in the backtest).",
+  ratings_key: "Gap from team ratings that crosses a key number (3, 7, 10, 14). Backtest: 222-177 (56%) in 2019-24, 53-54 (50%) in 2025-26.",
+  ratings_nokey: "Gap from team ratings that crosses no key number. Backtest: 123-119 (51%) in 2019-24, 26-39 (40%) in 2025-26: the weakest kind.",
+};
+function driverChip(ats) {
   if (!ats || !ats.driver || !["strong", "lean"].includes(ats.tier)) return "";
-  const k = ats.driver === "ratings" ? (ats.key_numbers && ats.key_numbers.length ? ", crosses " + ats.key_numbers.join(", ") : ", no key number") : "";
-  return `<span class="small muted">gap from ${DRIVER[ats.driver]}${k}</span>`;
+  const k = ats.driver !== "ratings" ? ats.driver : ats.key_numbers && ats.key_numbers.length ? "ratings_key" : "ratings_nokey";
+  const label = { qb: "QB change", injuries: "injuries", ratings_key: "ratings · key #", ratings_nokey: "ratings · no key #" }[k];
+  return `<span class="chip soft${k === "qb" ? " good" : k === "ratings_nokey" ? " weak" : ""}" data-tip="${esc(TIPS[k])}">${label}</span>`;
 }
 
-// special teams: a spread tiebreaker shown on the card, not part of the model (nflpicks/special.py)
-function specialHtml(g) {
+// special teams: a spread tiebreaker, not part of the model (nflpicks/special.py). Hidden when about even.
+function stChip(g) {
   const s = g.special;
-  if (!s) return "";
-  const tip = `Special-teams expected points per game (punts, kickoffs, field goals, extra points; own minus opponents'): `
-    + `${g.away} ${s.away >= 0 ? "+" : ""}${s.away.toFixed(1)}, ${g.home} ${s.home >= 0 ? "+" : ""}${s.home.toFixed(1)}. `
-    + `In 2010-26 the side with much better special teams (the biggest 20% of gaps) covered 54% against the closing line; `
-    + `smaller gaps were a coin flip. A tiebreaker, not part of the model.`;
-  if (!s.favors) return `<div class="lines small muted" title="${esc(tip)}">Special teams: about even (tiebreaker)</div>`;
-  const agree = s.agrees === true ? ", agrees with the spread side" : s.agrees === false ? ", against the spread side" : "";
-  return `<div class="lines small${s.big ? "" : " muted"}" title="${esc(tip)}">Special teams: ${s.big ? "<b>clear edge</b>" : "slight edge"} `
-    + `<b>${esc(s.favors)}</b> (${s.gap.toFixed(1)} pts/game${agree}) · tiebreaker</div>`;
+  if (!s || !s.favors) return "";
+  const tip = `Special teams (tiebreaker, not in the model): expected points per game on punts, kickoffs, field goals and extra points, `
+    + `own minus opponents': ${g.away} ${s.away >= 0 ? "+" : ""}${s.away.toFixed(1)}, ${g.home} ${s.home >= 0 ? "+" : ""}${s.home.toFixed(1)}. `
+    + `${s.big ? "A clear edge (1.9+): the biggest 20% of gaps, which covered 54% against the closing line in 2010-26."
+               : "A slight edge (1.0-1.8): these covered only 51-52%, close to a coin flip."}`
+    + `${s.agrees === true ? " Agrees with the spread side." : s.agrees === false ? " Against the spread side." : ""}`;
+  const mark = s.agrees === true ? " ✓" : s.agrees === false ? " ✗" : "";
+  return `<span class="chip soft st${s.big ? "" : " slight"}" data-tip="${esc(tip)}">ST ${esc(s.favors)}${s.big ? "" : " (slight)"}${mark}</span>`;
 }
 
 function tierChip(g) {
   const t = g.ats.tier;
-  if (t === "check" && STATIC) return `<span class="chip check">check news</span>`;
+  if (t === "check" && STATIC) return `<span class="chip check" data-tip="${esc(TIPS.check)}">check news</span>`;
   if (t === "check") return `<button class="chip check linkchip" data-news="${g.id}" title="Show the news behind this gap">check news ▸</button>`;
-  return `<span class="chip ${t}">${tierLabel(t)}</span>`;
+  return `<span class="chip ${t}" data-tip="${esc(TIPS[t])}">${tierLabel(t)}</span>`;
 }
 
 const fmtDate = (s) => s ? new Date(s).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
