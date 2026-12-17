@@ -545,7 +545,7 @@ function openerSection(L) {
   return `
     <h2>Early-week line tracking</h2>
     <div class="note">For each game the app saves DraftKings' line and the model's line from the <b>first time the week is saved</b>
-      (the Tuesday 8 AM update). Only games saved ${L.early_days}+ days before kickoff count (a later model line already knows the week's QB and injury news
+      (the Tuesday 8:30 AM update). Only games saved ${L.early_days}+ days before kickoff count (a later model line already knows the week's QB and injury news
       that moved the market), and only those where the model was ${L.min_edge}+ points from that line.
       Against 2025's early-week lines the line moved toward the model in 19 of 28 such games (68%), but the model's side went
       only 16-18 against the early line, so there is no proven edge. Break-even: 52.4% against the spread, 73.9% per leg for a 2-team
