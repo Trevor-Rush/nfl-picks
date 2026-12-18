@@ -403,11 +403,11 @@ function renderSpreads() {
       the model doesn't (a benched or injured QB, late news). "Top edge" marks the three biggest "strong" gaps.
       Cover % uses the market-weighted projection, so it is deliberately conservative.</div>
     <div class="note" data-summary="QB-change gaps have done best, team-ratings gaps with no key number worst"><b>Why the model disagrees matters.</b> "Gap from" says what makes the model's line differ from the market's.
-      In the backtest (strong + lean flags against the closing line), gaps from a <b>QB change</b> covered 94-78 (55%) in 2019–24
-      and 30-21 (59%) in 2025–26. Gaps from <b>team ratings that cross a key number (3, 7, 10, 14)</b> went 222-177 (56%) and 53-54 (50%), and gaps from
-      <b>team ratings that cross no key number</b> went 123-119 (51%) and 26-39 (40%). None of these is proven: the QB edge could
-      still be luck (about 1.5 standard errors), and a QB gap only counts once the starter is confirmed — if the app guessed the
-      wrong starter, the market is right. The Record tab tracks each kind from here on.</div>
+      In the backtest (strong + lean flags against the closing line, 2010–26), gaps from a <b>QB change</b> covered 244-203 (55%),
+      gaps from <b>team ratings that cross a key number (3, 7, 10, 14)</b> 576-492 (54%), and gaps from
+      <b>team ratings that cross no key number</b> 331-327 (50%). The first two beat a coin flip by about 2 standard errors
+      but break-even (52.4%) by only about 1, so neither is proven. A QB gap only counts once the starter is confirmed — if the
+      app guessed the wrong starter, the market is right. The Record tab has each period and tracks each kind from here on.</div>
     ${lined.length ? toolbar("spreads", lined) : ""}
     <table><thead><tr><th>Game</th><th><span class="tiphead" data-tip="DraftKings' line when the app first saved this week (normally Tuesday morning).">Early</span></th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Gap from</th><th>Special teams</th><th>Result</th></tr></thead>
     <tbody>${tr || `<tr><td colspan=12 class=muted>${lined.length ? "No games match this filter." : "No lines posted yet."}</td></tr>`}</tbody></table>
@@ -660,17 +660,18 @@ async function loadRecord() {
 // ---------- news panel ----------
 // Record tab: strong + lean spread flags by what drives the gap, this season vs the backtest
 const DRIVER_ROWS = [
-  ["qb", "Gap from a QB change", "94-78 (55%)", "30-21 (59%)"],
-  ["injuries", "Gap from injuries", "3-2", "1-1"],
-  ["ratings_key", "Gap from team ratings, crosses a key number", "222-177 (56%)", "53-54 (50%)"],
-  ["ratings_nokey", "Gap from team ratings, no key number", "123-119 (51%)", "26-39 (40%)"]];
+  ["qb", "Gap from a QB change", "120-104 (54%)", "94-78 (55%)", "30-21 (59%)"],
+  ["injuries", "Gap from injuries", "3-2", "3-2", "1-1"],
+  ["ratings_key", "Gap from team ratings, crosses a key number", "301-261 (54%)", "222-177 (56%)", "53-54 (50%)"],
+  ["ratings_nokey", "Gap from team ratings, no key number", "182-169 (52%)", "123-119 (51%)", "26-39 (40%)"]];
 function driverSection(d) {
   d = d || {};
-  const tr = DRIVER_ROWS.map(([k, label, a, b]) => `<tr><td>${label}</td><td>${d[k] ? rec(d[k]) + recPct(d[k]) : "—"}</td><td>${a}</td><td>${b}</td></tr>`).join("");
+  const tr = DRIVER_ROWS.map(([k, label, ...bt]) => `<tr><td>${label}</td><td>${d[k] ? rec(d[k]) + recPct(d[k]) : "—"}</td>${bt.map(x => `<td>${x}</td>`).join("")}</tr>`).join("");
   return `<h2>Spread flags by why the model disagrees</h2>
     <p class="small muted">Strong and lean spread flags, split by what makes the model's line differ from the market's
-      (see the Spreads tab). Break-even is 52.4% at standard odds.</p>
-    <table><thead><tr><th>Kind</th><th>This season</th><th>Backtest 2019–24</th><th>Backtest 2025–26</th></tr></thead><tbody>${tr}</tbody></table>`;
+      (see the Spreads tab). Break-even is 52.4% at standard odds. The model was tuned on 2019–24; 2010–18 and 2025–26 are
+      seasons it was not tuned on.</p>
+    <table><thead><tr><th>Kind</th><th>This season</th><th>Backtest 2010–18</th><th>Backtest 2019–24</th><th>Backtest 2025–26</th></tr></thead><tbody>${tr}</tbody></table>`;
 }
 
 // what makes the model differ from the market on a spread (analysis.gap_driver); "ratings" splits on key numbers
@@ -684,10 +685,12 @@ const TIPS = {
   check: "Check news: a gap of 7+ points usually means the market knows something the model can't see, such as a benched or injured QB.",
   best: "Top edge: one of the week's three biggest strong gaps.",
   qb: "Gap from a QB change: a starting-QB change accounts for half or more of the model's disagreement with the market. Backtest: "
-    + "covered 94-78 (55%) in 2019-24 and 30-21 (59%) in 2025-26. Only counts once the starter is confirmed.",
-  injuries: "Gap from injuries: other injuries account for half or more of the model's disagreement with the market (rare: 4-3 in the backtest).",
-  ratings_key: "Gap from team ratings that crosses a key number (3, 7, 10, 14). Backtest: 222-177 (56%) in 2019-24, 53-54 (50%) in 2025-26.",
-  ratings_nokey: "Gap from team ratings that crosses no key number. Backtest: 123-119 (51%) in 2019-24, 26-39 (40%) in 2025-26: the weakest kind.",
+    + "covered 120-104 (54%) in 2010-18, 94-78 (55%) in 2019-24 and 30-21 (59%) in 2025-26. Only counts once the starter is confirmed.",
+  injuries: "Gap from injuries: other injuries account for half or more of the model's disagreement with the market (rare: 7-5 in the backtest).",
+  ratings_key: "Gap from team ratings that crosses a key number (3, 7, 10, 14). Backtest: 301-261 (54%) in 2010-18, 222-177 (56%) in 2019-24, "
+    + "53-54 (50%) in 2025-26.",
+  ratings_nokey: "Gap from team ratings that crosses no key number. Backtest: 182-169 (52%) in 2010-18, 123-119 (51%) in 2019-24, "
+    + "26-39 (40%) in 2025-26: the weakest kind, about a coin flip over all 17 seasons.",
 };
 function driverChip(ats) {
   if (!ats || !ats.driver || !["strong", "lean"].includes(ats.tier)) return "";
