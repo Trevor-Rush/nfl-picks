@@ -610,6 +610,40 @@ function totalsSection(T) {
     <tbody>${rows || "<tr><td colspan=6 class=muted>Nothing graded yet.</td></tr>"}</tbody></table>`;
 }
 
+// Record tab: the market's line, the model's own line and the app's pick on the same games
+function marketSection(M, bt) {
+  if (!M || !M.totals.games) return "";
+  const t = M.totals, wk = (w) => `${w.stype === 3 ? "Playoffs " : "Week "}${w.week}`;
+  const off = (x) => x == null ? "—" : x.toFixed(1);
+  const rows = M.weeks.slice().reverse().map((w) => `<tr><td>${wk(w)}</td><td>${rec(w.market)}${recPct(w.market)}</td>
+    <td>${rec(w.model)}${recPct(w.model)}</td><td>${rec(w.app)}${recPct(w.app)}</td><td class="num">${off(w.miss_market)}</td>
+    <td class="num">${off(w.miss_model)}</td><td>${w.closer[1]} - ${w.closer[0]}</td></tr>`).join("");
+  const splits = M.splits.slice().reverse().map((s) => `<tr><td>${wk(s)}</td><td>${esc(s.game)}</td><td>${esc(s.market_line)}</td>
+    <td>${s.model} to win${s.model_line && s.model_line.startsWith(s.model) ? ` <span class="muted">(${esc(s.model_line)})</span>` : ' <span class="muted">(by under half a point)</span>'}</td>
+    <td class="small">${esc(s.score)}</td><td>${!s.winner ? "tie" : `<b>${s.winner === s.model ? "Model" : "Market"}</b>`}</td></tr>`).join("");
+  const b = Object.entries(bt || {}).sort().reverse().map(([yr, d]) => {
+    const s = d.summary;
+    return s.mae_market == null ? "" : `${yr} (${s.games} games): market ${btRec(s.market_fav_su)}, off by ${s.mae_market.toFixed(2)}; model ${btRec(s.model_only_su)}, off by ${s.mae_model.toFixed(2)}`;
+  }).filter(Boolean).join(". ");
+  return `
+    <h2>Market vs model</h2>
+    <div class="note" data-summary="The betting favorite, the model on its own, and the app's pick on the same games">
+      <b>Three ways to pick the same games.</b> "Market" takes the betting favorite. "Model" uses only the model's own line. "App pick" is what
+      the app shows: 90% market and 10% model, so it nearly always matches the market. All use the last update before kickoff. "Off by" is how far
+      the line was from the final margin, on average (lower is better). Ties have no winner to grade.
+      ${t.games} games is a small sample. The backtest covers more: ${b || "not run yet"}.</div>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${rec(t.market)}</div><div class="l">Market favorite, straight up${recPct(t.market)}</div></div>
+      <div class="kpi"><div class="v">${rec(t.model)}</div><div class="l">Model alone, straight up${recPct(t.model)}</div></div>
+      <div class="kpi"><div class="v">${t.miss_market.toFixed(2)} / ${t.miss_model.toFixed(2)}</div><div class="l">Market / model off by (avg pts)</div></div>
+      <div class="kpi"><div class="v">${t.closer[1]} - ${t.closer[0]}</div><div class="l">Closer to the final margin: market - model</div></div>
+    </div>
+    <table><thead><tr><th>Week</th><th>Market</th><th>Model</th><th>App pick</th><th class="num">Market off by</th><th class="num">Model off by</th><th>Closer: market - model</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <p class="small muted">Games where the market and the model picked different winners: market right in ${t.split[1]}, model right in ${t.split[0]}.</p>
+    ${splits ? `<table><thead><tr><th>Week</th><th>Game</th><th>Market</th><th>Model</th><th>Final</th><th>Who was right</th></tr></thead><tbody>${splits}</tbody></table>` : ""}`;
+}
+
 async function loadRecord() {
   const el = $("#tab-record");
   el.innerHTML = "<p class='muted'>Loading…</p>";
@@ -621,6 +655,7 @@ async function loadRecord() {
   const btRows = Object.entries(bt).sort().reverse().map(([yr, d]) => {
     const s = d.summary;
     return `<tr><td>${yr}</td><td>${s.games}</td><td>${btRec(s.picks_su)}</td><td>${btRec(s.market_fav_su)}</td><td>${btRec(s.model_only_su)}</td>
+      <td class="num">${s.mae_market == null ? "—" : s.mae_market.toFixed(2)}</td><td class="num">${s.mae_model == null ? "—" : s.mae_model.toFixed(2)}</td>
       <td>${btRec(s.ats_all)}</td><td>${btRec(s.tier_strong)}</td><td>${btRec(s.tier_lean)}</td></tr>`;
   }).join("");
   el.innerHTML = `
@@ -635,6 +670,8 @@ async function loadRecord() {
     <table><thead><tr><th>Week</th><th>Straight up</th><th>ATS</th><th>Best bets</th><th>Confidence pts</th></tr></thead>
     <tbody>${weeks || "<tr><td colspan=5 class=muted>No graded picks yet. Picks are saved when you load or refresh a week before kickoff, and graded after the games end.</td></tr>"}</tbody></table>
 
+    ${marketSection(REC.market, REC.backtest)}
+
     ${driverSection(t.by_driver)}
 
     ${predictionsSection(REC.predictions)}
@@ -646,8 +683,8 @@ async function loadRecord() {
     <h2>Backtest (walk-forward: each week predicted using only earlier games)</h2>
     <div class="note">Shows how the method would have done historically. It uses who actually started at QB and the final injury reports, but no weather data. "Market favorite" is simply
       picking the DraftKings favorite; it is the benchmark to beat. ${STATIC ? "" : '<button id="btBtn">Run / update backtest</button>'}</div>
-    <table><thead><tr><th>Season</th><th>Games</th><th>Our picks SU</th><th>Market favorite SU</th><th>Model alone SU</th><th>ATS all</th><th>ATS "strong"</th><th>ATS "lean"</th></tr></thead>
-    <tbody>${btRows || "<tr><td colspan=8 class=muted>Not run yet — click the button (takes about a minute the first time).</td></tr>"}</tbody></table>`;
+    <table><thead><tr><th>Season</th><th>Games</th><th>Our picks SU</th><th>Market favorite SU</th><th>Model alone SU</th><th class="num">Market off by</th><th class="num">Model off by</th><th>ATS all</th><th>ATS "strong"</th><th>ATS "lean"</th></tr></thead>
+    <tbody>${btRows || "<tr><td colspan=10 class=muted>Not run yet — click the button (takes about a minute the first time).</td></tr>"}</tbody></table>`;
   mobilize(el);
   if (STATIC) return;
   $("#btBtn").onclick = async () => {
