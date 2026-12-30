@@ -533,9 +533,10 @@ function renderSurvivor() {
   }
   // second entry: the next-best team in a different game (README "Survivor with two entries")
   const second = top && avail.find((c) => c.team !== top.team && c.team !== top.opp);
+  const either = second ? 1 - (1 - top.win_prob) * (1 - second.win_prob) : 0;
   const two = second ? `<div class="card"><h3>Two entries? Split them: ${top.team} and ${second.team}</h3>
       <b>${second.team}</b> ${second.home ? "vs" : "@"} ${second.opp}: ${pct(second.win_prob)} to win. At least one entry gets through
-      ${pct(1 - (1 - top.win_prob) * (1 - second.win_prob))} of the time, against ${pct(top.win_prob)} with both on ${top.team}. Replaying 2006–2025 schedules, splitting
+      ${either > 0.99 ? "just over 99%" : pct(either)} of the time, against ${pct(top.win_prob)} with both on ${top.team}. Replaying 2006–2025 schedules, splitting
       every week kept an entry alive about 7 weeks on average, against 5 with both on the same team. Each entry keeps its own list of used teams,
       so if yours differ, take the best team each one has left.</div>` : "";
   $("#tab-survivor").innerHTML = `
