@@ -396,17 +396,18 @@ function renderSpreads() {
     <td>${driverChip(g.ats)}</td><td>${stChip(g)}</td>
     <td>${g.state === "post" ? atsResult(g) : ""}</td></tr>`).join("");
   $("#tab-spreads").innerHTML = `
-    <div class="note" data-summary="no spread is safe: strong flags have covered about 55%, and 52.4% breaks even"><b>How to read this.</b> "Edge" is how far the model's line is from the DraftKings line. Bigger gaps are the model's
+    <div class="note" data-summary="no spread is safe: strong flags have covered about 53%, and 52.4% breaks even"><b>How to read this.</b> "Edge" is how far the model's line is from the DraftKings line. Bigger gaps are the model's
       strongest disagreements, but <b>no spread is truly safe</b>. In the 2019–2026 backtest (2,112 games), "strong" gaps covered
-      298-248 (55%) and "lean" gaps 275-248 (53%), close to a coin flip (2021 went 47%); you need 52.4% to profit at standard odds. Treat "strong" as "worth a closer look" — and
+      276-246 (53%) and "lean" gaps 273-252 (52%), about break-even; you need 52.4% to profit at standard odds. Treat "strong" as "worth a closer look" — and
       check the Record tab, which tracks how these flags do from here on. Gaps of 7+ points are marked "check news": that usually means the market knows something
       the model doesn't (a benched or injured QB, late news). "Top edge" marks the three biggest "strong" gaps.
       Cover % uses the market-weighted projection, so it is deliberately conservative.</div>
-    <div class="note" data-summary="QB-change gaps have done best, team-ratings gaps with no key number worst"><b>Why the model disagrees matters.</b> "Gap from" says what makes the model's line differ from the market's.
-      In the backtest (strong + lean flags against the closing line, 2010–26), gaps from a <b>QB change</b> covered 285-220 (56%),
-      gaps from <b>team ratings that cross a key number (3, 7, 10, 14)</b> 568-481 (54%), and gaps from
-      <b>team ratings that cross no key number</b> 324-318 (50%). The first two beat a coin flip by about 3 standard errors
-      but break-even (52.4%) by only 1 to 2, so neither is proven. A QB gap only counts once the starter is confirmed — if the
+    <div class="note" data-summary="Team-ratings gaps with no key number have done worst; no kind is proven"><b>Why the model disagrees matters.</b> "Gap from" says what makes the model's line differ from the market's.
+      In the backtest (strong + lean flags against the closing line, 2010–26), gaps from a <b>QB change</b> covered 234-204 (53%),
+      gaps from <b>team ratings that cross a key number (3, 7, 10, 14)</b> 578-484 (54%), and gaps from
+      <b>team ratings that cross no key number</b> 329-330 (50%). None is clearly better than break-even (52.4%).
+      <b>Corrected Dec 30, 2026:</b> QB-change gaps were shown here at 56%, because the backtest counted backups who came in during
+      the game as if that had been known at kickoff. A QB gap only counts once the starter is confirmed — if the
       app guessed the wrong starter, the market is right. The Record tab has each period and tracks each kind from here on.</div>
     ${lined.length ? toolbar("spreads", lined) : ""}
     <table><thead><tr><th>Game</th><th><span class="tiphead" data-tip="DraftKings' line when the app first saved this week (normally Tuesday morning).">Early</span></th><th>Market</th><th>Model</th><th class="num">Edge</th><th>Side</th><th>Tier</th><th class="num">Cover %</th><th>Key numbers</th><th>Gap from</th><th>Special teams</th><th>Result</th></tr></thead>
@@ -697,10 +698,10 @@ async function loadRecord() {
 // ---------- news panel ----------
 // Record tab: strong + lean spread flags by what drives the gap, this season vs the backtest
 const DRIVER_ROWS = [
-  ["qb", "Gap from a QB change", "142-110 (56%)", "104-83 (56%)", "39-27 (59%)"],
+  ["qb", "Gap from a QB change", "115-100 (53%)", "88-80 (52%)", "31-24 (56%)"],
   ["injuries", "Gap from injuries", "2-2", "3-2", "1-0"],
-  ["ratings_key", "Gap from team ratings, crosses a key number", "286-250 (53%)", "220-173 (56%)", "62-58 (52%)"],
-  ["ratings_nokey", "Gap from team ratings, no key number", "180-165 (52%)", "118-115 (51%)", "26-38 (41%)"]];
+  ["ratings_key", "Gap from team ratings, crosses a key number", "298-251 (54%)", "218-174 (56%)", "62-59 (51%)"],
+  ["ratings_nokey", "Gap from team ratings, no key number", "183-171 (52%)", "119-121 (50%)", "27-38 (42%)"]];
 function driverSection(d) {
   d = d || {};
   const tr = DRIVER_ROWS.map(([k, label, ...bt]) => `<tr><td>${label}</td><td>${d[k] ? rec(d[k]) + recPct(d[k]) : "—"}</td>${bt.map(x => `<td>${x}</td>`).join("")}</tr>`).join("");
@@ -716,24 +717,24 @@ const DRIVER = { qb: "QB change", injuries: "injuries", ratings: "team ratings" 
 // explanations shown when a label is tapped
 const TIPS = {
   strong: "Strong: the model's line is 3.5+ points from the market's (half a point extra when the gap crosses 3, 7, 10 or 14). "
-    + "In the backtest strong flags covered about 55%; 52.4% breaks even at standard odds. Worth a closer look, never safe.",
-  lean: "Lean: the model's line is 2-3.5 points from the market's. In the backtest lean flags covered about 53%, close to a coin flip.",
+    + "In the backtest strong flags covered about 53%; 52.4% breaks even at standard odds. Worth a closer look, never safe.",
+  lean: "Lean: the model's line is 2-3.5 points from the market's. In the backtest lean flags covered about 52%, close to a coin flip.",
   pass: "No edge: the model and the market are less than 2 points apart. Not really a pick.",
   check: "Check news: a gap of 7+ points usually means the market knows something the model can't see, such as a benched or injured QB.",
   best: "Top edge: one of the week's three biggest strong gaps.",
   qb: "Gap from a QB change: a starting-QB change accounts for half or more of the model's disagreement with the market. Backtest: "
-    + "covered 142-110 (56%) in 2010-18, 104-83 (56%) in 2019-24 and 39-27 (59%) in 2025-26. Only counts once the starter is confirmed.",
+    + "covered 115-100 (53%) in 2010-18, 88-80 (52%) in 2019-24 and 31-24 (56%) in 2025-26. Only counts once the starter is confirmed.",
   injuries: "Gap from injuries: other injuries account for half or more of the model's disagreement with the market (rare: 6-4 in the backtest).",
-  ratings_key: "Gap from team ratings that crosses a key number (3, 7, 10, 14). Backtest: 286-250 (53%) in 2010-18, 220-173 (56%) in 2019-24, "
-    + "62-58 (52%) in 2025-26.",
-  ratings_nokey: "Gap from team ratings that crosses no key number. Backtest: 180-165 (52%) in 2010-18, 118-115 (51%) in 2019-24, "
-    + "26-38 (41%) in 2025-26: the weakest kind, about a coin flip over all 17 seasons.",
+  ratings_key: "Gap from team ratings that crosses a key number (3, 7, 10, 14). Backtest: 298-251 (54%) in 2010-18, 218-174 (56%) in 2019-24, "
+    + "62-59 (51%) in 2025-26.",
+  ratings_nokey: "Gap from team ratings that crosses no key number. Backtest: 183-171 (52%) in 2010-18, 119-121 (50%) in 2019-24, "
+    + "27-38 (42%) in 2025-26: the weakest kind, about a coin flip over all 17 seasons.",
 };
 function driverChip(ats) {
   if (!ats || !ats.driver || !["strong", "lean"].includes(ats.tier)) return "";
   const k = ats.driver !== "ratings" ? ats.driver : ats.key_numbers && ats.key_numbers.length ? "ratings_key" : "ratings_nokey";
   const label = { qb: "QB change", injuries: "injuries", ratings_key: "ratings · key #", ratings_nokey: "ratings · no key #" }[k];
-  return `<span class="chip soft${k === "qb" ? " good" : k === "ratings_nokey" ? " weak" : ""}" data-tip="${esc(TIPS[k])}">${label}</span>`;
+  return `<span class="chip soft${k === "ratings_nokey" ? " weak" : ""}" data-tip="${esc(TIPS[k])}">${label}</span>`;
 }
 
 // special teams: a spread tiebreaker, not part of the model (nflpicks/special.py). Hidden when about even.
