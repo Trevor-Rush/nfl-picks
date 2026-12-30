@@ -417,6 +417,44 @@ function renderSpreads() {
       moves toward the model; not yet proven).</div>`;
 }
 
+// Teaser sweet spot: underdogs of +1.5 to +2.5 in a 6-point teaser (+7.5 to +8.5, past both 3 and 7).
+// Leg record 1999-2026 against the closing line, a push drops the leg (README "Teaser sweet spot").
+const TEASE = { w: 720, l: 229, eras: "72.4% in 1999–2009, 76.3% in 2010–18 and 78.1% in 2019–26", highTotal: 49 };
+function teaserSection() {
+  const rate = TEASE.w / (TEASE.w + TEASE.l);
+  const legs = [];
+  for (const g of DATA.games) {
+    if (g.spread_home == null) continue;
+    for (const [team, line, where] of [[g.home, g.spread_home, `vs ${g.away}`], [g.away, -g.spread_home, `@ ${g.home}`]])
+      if (line >= 1.5 && line <= 2.5) legs.push({ g, team, line, where });
+  }
+  const result = ({ g, team, line }) => {
+    if (g.state !== "post" || g.home_score == null) return "";
+    const m = (team === g.home ? 1 : -1) * (g.home_score - g.away_score) + line + 6;
+    return resultChip(m === 0 ? null : m > 0);
+  };
+  const graded = legs.some((l) => result(l));
+  const rows = legs.map((l) => `<tr><td><b>${esc(l.team)}</b> <span class="muted">${esc(l.where)}</span></td><td class="num">+${l.line}</td>
+      <td class="num"><b>+${l.line + 6}</b></td><td class="num">${l.g.total ?? "—"}${l.g.total >= TEASE.highTotal
+        ? ` <span class="chip soft weak" data-tip="Betting total of 49 or more: teams in the teaser spots covered only 69.5% in these games, below break-even.">high total</span>` : ""}</td>
+      <td>${kickoff(l.g)}</td>${graded ? `<td>${result(l)}</td>` : ""}</tr>`).join("");
+  const price = (o) => `${o > 0 ? "+" : "−"}${Math.abs(o)}`;
+  const prices = [-110, -120, -130].map((o) => {
+    const ret = rate * rate * (1 + 100 / -o) - 1;
+    return `${price(o)}: each team must cover ${(100 * Math.sqrt(-o / (100 - o))).toFixed(1)}%, average return ${ret > 0 ? "+" : ""}${Math.round(ret * 100)}%`;
+  });
+  return `<h2>Teaser sweet spot</h2>
+    <div class="small muted">Underdogs of +1.5 to +2.5 in a 6-point teaser, which moves them past both 3 and 7. These covered
+      ${(100 * rate).toFixed(1)}% since 1999 (${TEASE.w}-${TEASE.l}). That is a past rate, not this game's chance, and only worth it at −120 or better.</div>
+    ${rows ? `<table><thead><tr><th>Team</th><th class="num">Line</th><th class="num">Teased</th><th class="num">Total</th><th>Kickoff</th>${graded ? "<th>Result</th>" : ""}</tr></thead>
+      <tbody>${rows}</tbody></table>` : "<div class='muted'>No underdogs between +1.5 and +2.5 this week.</div>"}
+    <details class="how"><summary>Prices and limits</summary><div class="note">
+      <b>The price decides it.</b> Two-team teaser at the past rate: ${prices.join("; ")}. Two of these still lose together about
+      ${Math.round(100 * (1 - rate * rate))}% of the time, and the edge at −120 is small enough that it could be luck: ${TEASE.eras}. Lines move,
+      so check that the team is still between +1.5 and +2.5. Favorites of −7.5 to −8.5 also pass 3 and 7 but covered 73.0%, about break-even
+      at best. Paying more for 6.5 or 7 points did not help.</div></details>`;
+}
+
 function renderPredictions() {
   const P = DATA.predictions;
   if (!P) {
@@ -453,6 +491,7 @@ function renderPredictions() {
       "Risk/reward" weighs the chance against DraftKings' current price (the average return on a bet divided by how much the result
       swings), so a big payout only helps when it outweighs the extra chance of losing. Teaser prices are typical (2 teams −120, 3 teams +160): check your book's. Teaser legs through both
       3 and 7 use their 1999–2026 win rate (about 73%), which was not reliably above break-even in testing.</div></details>
+    ${teaserSection()}
     <h2>Most likely to win</h2>
     ${table(P.likely)}
     <h2>Best risk/reward</h2>
